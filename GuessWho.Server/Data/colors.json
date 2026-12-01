@@ -1,0 +1,212 @@
+[
+    {
+    "id": "1",
+    "name": "Andean Toucan",
+    "category": "colors",
+    "imageUrl": "/images/colors/andeantoucan.jpg"
+    },
+    {
+    "id": "2",
+    "name": "Atomic Blue",
+    "category": "colors",
+    "imageUrl": "/images/colors/atomicblue.jpg"
+    },
+    {
+    "id": "3",
+    "name": "Blue Morpho",
+    "category": "colors",
+    "imageUrl": "/images/colors/bluemorpho.jpg"
+    },
+    {
+    "id": "4",
+    "name": "Bodacious",
+    "category": "colors",
+    "imageUrl": "/images/colors/bodacious.jpg"
+    },
+    {
+    "id": "5",
+    "name": "Bronzer",
+    "category": "colors",
+    "imageUrl": "/images/colors/bronzer.jpg"
+    },
+    {
+    "id": "6",
+    "name": "Caramel Cafe",
+    "category": "colors",
+    "imageUrl": "/images/colors/caramelcafe.jpg"
+    },
+    {
+    "id": "7",
+    "name": "Carnival",
+    "category": "colors",
+    "imageUrl": "/images/colors/carnival.jpg"
+    },
+    {
+    "id": "8",
+    "name": "Carrot Curl",
+    "category": "colors",
+    "imageUrl": "/images/colors/carrotcurl.jpg"
+    },
+    {
+    "id": "9",
+    "name": "Citrus Essence",
+    "category": "colors",
+    "imageUrl": "/images/colors/citrusessence.jpg"
+    },
+    {
+    "id": "10",
+    "name": "Cool Calcite",
+    "category": "colors",
+    "imageUrl": "/images/colors/coolcalcite.jpg"
+    },
+    {
+    "id": "11",
+    "name": "Dachshund",
+    "category": "colors",
+    "imageUrl": "/images/colors/dachshund.jpg"
+    },
+    {
+    "id": "12",
+    "name": "Diva Pink",
+    "category": "colors",
+    "imageUrl": "/images/colors/divapink.jpg"
+    },
+    {
+    "id": "13",
+    "name": "Dreamy Green",
+    "category": "colors",
+    "imageUrl": "/images/colors/dreamygreen.jpg"
+    },
+    {
+    "id": "14",
+    "name": "Electric Blue Lemonade",
+    "category": "colors",
+    "imageUrl": "/images/colors/electricbluelemonade.jpg"
+    },
+    {
+    "id": "15",
+    "name": "Fairy Wren",
+    "category": "colors",
+    "imageUrl": "/images/colors/fairywren.jpg"
+    },
+    {
+    "id": "16",
+    "name": "Fruit Punch",
+    "category": "colors",
+    "imageUrl": "/images/colors/fruitpunch.jpg"
+    },
+    {
+    "id": "17",
+    "name": "Green Flash",
+    "category": "colors",
+    "imageUrl": "/images/colors/greenflash.jpg"
+    },
+    {
+    "id": "18",
+    "name": "Jet Black",
+    "category": "colors",
+    "imageUrl": "/images/colors/jetblack.jpg"
+    },
+    {
+    "id": "19",
+    "name": "Knockout Pink",
+    "category": "colors",
+    "imageUrl": "/images/colors/knockoutpink.jpg"
+    },
+    {
+    "id": "20",
+    "name": "Laser Beam",
+    "category": "colors",
+    "imageUrl": "/images/colors/laserbeam.jpg"
+    },
+    {
+    "id": "21",
+    "name": "Lavender Oil",
+    "category": "colors",
+    "imageUrl": "/images/colors/lavenderoil.jpg"
+    },
+    {
+    "id": "22",
+    "name": "Majolic Blue",
+    "category": "colors",
+    "imageUrl": "/images/colors/majolicblue.jpg"
+    },
+    {
+    "id": "23",
+    "name": "Midnight Sky",
+    "category": "colors",
+    "imageUrl": "/images/colors/midnightsky.jpg"
+    },
+    {
+    "id": "24",
+    "name": "Neon Nephrite",
+    "category": "colors",
+    "imageUrl": "/images/colors/neonnephrite.jpg"
+    },
+    {
+    "id": "25",
+    "name": "Orange Clown Fish",
+    "category": "colors",
+    "imageUrl": "/images/colors/orangeclownfish.jpg"
+    },
+    {
+    "id": "26",
+    "name": "Orange Pop",
+    "category": "colors",
+    "imageUrl": "/images/colors/orangepop.jpg"
+    },
+    {
+    "id": "27",
+    "name": "Purple Cactus Flower",
+    "category": "colors",
+    "imageUrl": "/images/colors/purplecactusflower.jpg"
+    },
+    {
+    "id": "28",
+    "name": "Regatta Blue",
+    "category": "colors",
+    "imageUrl": "/images/colors/regattablue.jpg"
+    },
+    {
+    "id": "29",
+    "name": "Safety Yellow",
+    "category": "colors",
+    "imageUrl": "/images/colors/safetyyellow.jpg"
+    },
+    {
+    "id": "30",
+    "name": "Snake in the Grass",
+    "category": "colors",
+    "imageUrl": "/images/colors/snakeinthegrass.jpg"
+    },
+    {
+    "id": "31",
+    "name": "Solar Flare",
+    "category": "colors",
+    "imageUrl": "/images/colors/solarflare.jpg"
+    },
+    {
+    "id": "32",
+    "name": "Sparkling Cosmo",
+    "category": "colors",
+    "imageUrl": "/images/colors/sparklingcosmo.jpg"
+    },
+    {
+    "id": "33",
+    "name": "Tomatillo",
+    "category": "colors",
+    "imageUrl": "/images/colors/tomatillo.jpg"
+    },
+    {
+    "id": "34",
+    "name": "Viva Magenta",
+    "category": "colors",
+    "imageUrl": "/images/colors/vivamagenta.jpg"
+    },
+    {
+    "id": "35",
+    "name": "Yellow Jasper",
+    "category": "colors",
+    "imageUrl": "/images/colors/yellowjasper.jpg"
+    }
+]

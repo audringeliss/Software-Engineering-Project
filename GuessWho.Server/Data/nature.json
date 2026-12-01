@@ -1,0 +1,242 @@
+[
+  {
+    "id": "1",
+    "name": "Aloe Vera",
+    "category": "nature",
+    "imageUrl": "/images/nature/aloevera.jpg"
+  },
+  {
+    "id": "2",
+    "name": "Apple Tree",
+    "category": "nature",
+    "imageUrl": "/images/nature/appletree.jpg"
+  },
+  {
+    "id": "3",
+    "name": "Avocado",
+    "category": "nature",
+    "imageUrl": "/images/nature/avocado.jpg"
+  },
+  {
+    "id": "4",
+    "name": "Bamboo",
+    "category": "nature",
+    "imageUrl": "/images/nature/bamboo.jpg"
+  },
+  {
+    "id": "5",
+    "name": "Basil",
+    "category": "nature",
+    "imageUrl": "/images/nature/basil.jpg"
+  },
+  {
+    "id": "6",
+    "name": "Birch",
+    "category": "nature",
+    "imageUrl": "/images/nature/birch.jpg"
+  },
+  {
+    "id": "7",
+    "name": "Blackberry",
+    "category": "nature",
+    "imageUrl": "/images/nature/blackberry.jpg"
+  },
+  {
+    "id": "8",
+    "name": "Blueberry",
+    "category": "nature",
+    "imageUrl": "/images/nature/blueberry.jpg"
+  },
+  {
+    "id": "9",
+    "name": "Broccoli",
+    "category": "nature",
+    "imageUrl": "/images/nature/broccoli.jpg"
+  },
+  {
+    "id": "10",
+    "name": "Cactus",
+    "category": "nature",
+    "imageUrl": "/images/nature/cactus.jpg"
+  },
+  {
+    "id": "11",
+    "name": "Carrot",
+    "category": "nature",
+    "imageUrl": "/images/nature/carrot.jpg"
+  },
+  {
+    "id": "12",
+    "name": "Cauliflower",
+    "category": "nature",
+    "imageUrl": "/images/nature/cauliflower.jpg"
+  },
+  {
+    "id": "13",
+    "name": "Clover",
+    "category": "nature",
+    "imageUrl": "/images/nature/clover.jpg"
+  },
+  {
+    "id": "14",
+    "name": "Cucumber",
+    "category": "nature",
+    "imageUrl": "/images/nature/cucumber.jpg"
+  },
+  {
+    "id": "15",
+    "name": "Dandelion",
+    "category": "nature",
+    "imageUrl": "/images/nature/dandelion.jpg"
+  },
+  {
+    "id": "16",
+    "name": "Dill",
+    "category": "nature",
+    "imageUrl": "/images/nature/dill.jpg"
+  },
+  {
+    "id": "17",
+    "name": "Eucalyptus",
+    "category": "nature",
+    "imageUrl": "/images/nature/eucalyptus.jpg"
+  },
+  {
+    "id": "18",
+    "name": "Lavender",
+    "category": "nature",
+    "imageUrl": "/images/nature/lavender.jpg"
+  },
+  {
+    "id": "19",
+    "name": "Lemon",
+    "category": "nature",
+    "imageUrl": "/images/nature/lemon.jpg"
+  },
+  {
+    "id": "20",
+    "name": "Magnolia",
+    "category": "nature",
+    "imageUrl": "/images/nature/magnolia.jpg"
+  },
+  {
+    "id": "21",
+    "name": "Mint",
+    "category": "nature",
+    "imageUrl": "/images/nature/mint.jpg"
+  },
+  {
+    "id": "22",
+    "name": "Monstera",
+    "category": "nature",
+    "imageUrl": "/images/nature/monstera.jpg"
+  },
+  {
+    "id": "23",
+    "name": "Moss",
+    "category": "nature",
+    "imageUrl": "/images/nature/moss.jpg"
+  },
+  {
+    "id": "24",
+    "name": "Oak",
+    "category": "nature",
+    "imageUrl": "/images/nature/oak.jpg"
+  },
+  {
+    "id": "25",
+    "name": "Orchid",
+    "category": "nature",
+    "imageUrl": "/images/nature/orchid.jpg"
+  },
+  {
+    "id": "26",
+    "name": "Palm Tree",
+    "category": "nature",
+    "imageUrl": "/images/nature/palmtree.jpg"
+  },
+  {
+    "id": "27",
+    "name": "Parsley",
+    "category": "nature",
+    "imageUrl": "/images/nature/parsley.jpg"
+  },
+  {
+    "id": "28",
+    "name": "Peonies",
+    "category": "nature",
+    "imageUrl": "/images/nature/peonies.jpg"
+  },
+  {
+    "id": "29",
+    "name": "Poppies",
+    "category": "nature",
+    "imageUrl": "/images/nature/poppies.jpg"
+  },
+  {
+    "id": "30",
+    "name": "Potato",
+    "category": "nature",
+    "imageUrl": "/images/nature/potato.jpg"
+  },
+  {
+    "id": "31",
+    "name": "Pothos",
+    "category": "nature",
+    "imageUrl": "/images/nature/pothos.jpg"
+  },
+  {
+    "id": "32",
+    "name": "Roses",
+    "category": "nature",
+    "imageUrl": "/images/nature/roses.jpg"
+  },
+  {
+    "id": "33",
+    "name": "Spider Plant",
+    "category": "nature",
+    "imageUrl": "/images/nature/spiderplant.jpg"
+  },
+  {
+    "id": "34",
+    "name": "Spruce",
+    "category": "nature",
+    "imageUrl": "/images/nature/spruce.jpg"
+  },
+  {
+    "id": "35",
+    "name": "Strawberry",
+    "category": "nature",
+    "imageUrl": "/images/nature/strawberry.jpg"
+  },
+  {
+    "id": "36",
+    "name": "Sunflower",
+    "category": "nature",
+    "imageUrl": "/images/nature/sunflower.jpg"
+  },
+  {
+    "id": "37",
+    "name": "Tomato",
+    "category": "nature",
+    "imageUrl": "/images/nature/tomato.jpg"
+  },
+  {
+    "id": "38",
+    "name": "Tulips",
+    "category": "nature",
+    "imageUrl": "/images/nature/tulips.jpg"
+  },
+  {
+    "id": "39",
+    "name": "Watermelon",
+    "category": "nature",
+    "imageUrl": "/images/nature/watermelon.jpg"
+  },
+  {
+    "id": "40",
+    "name": "Willow",
+    "category": "nature",
+    "imageUrl": "/images/nature/willow.jpg"
+  }
+]

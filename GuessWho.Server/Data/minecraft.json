@@ -1,0 +1,152 @@
+[
+    {
+    "id": "1",
+    "name": "Alex",
+    "category": "minecraft",
+    "imageUrl": "/images/minecraft/alex.jpg"
+    },
+    {
+    "id": "2",
+    "name": "Axolotl",
+    "category": "minecraft",
+    "imageUrl": "/images/minecraft/axolotl.jpg"
+    },
+    {
+    "id": "3",
+    "name": "Bee",
+    "category": "minecraft",
+    "imageUrl": "/images/minecraft/bee.jpg"
+    },
+    {
+    "id": "4",
+    "name": "Cat",
+    "category": "minecraft",
+    "imageUrl": "/images/minecraft/cat.jpg"
+    },
+    {
+    "id": "5",
+    "name": "Creeper",
+    "category": "minecraft",
+    "imageUrl": "/images/minecraft/creeper.jpg"
+    },
+    {
+    "id": "6",
+    "name": "Chicken",
+    "category": "minecraft",
+    "imageUrl": "/images/minecraft/chicken.jpg"
+    },
+    {
+    "id": "7",
+    "name": "Ender Dragon",
+    "category": "minecraft",
+    "imageUrl": "/images/minecraft/ender_dragon.jpg"
+    },
+    {
+    "id": "8",
+    "name": "Enderman",
+    "category": "minecraft",
+    "imageUrl": "/images/minecraft/enderman.jpg"
+    },
+    {
+    "id": "9",
+    "name": "Fox",
+    "category": "minecraft",
+    "imageUrl": "/images/minecraft/fox.jpg"
+    },
+    {
+    "id": "10",
+    "name": "Horse",
+    "category": "minecraft",
+    "imageUrl": "/images/minecraft/horse.jpg"
+    },
+    {
+    "id": "11",
+    "name": "Iron Golem",
+    "category": "minecraft",
+    "imageUrl": "/images/minecraft/iron_golem.jpg"
+    },
+    {
+    "id": "12",
+    "name": "Mooshroom",
+    "category": "minecraft",
+    "imageUrl": "/images/minecraft/mooshroom.jpg"
+    },
+    {
+    "id": "13",
+    "name": "Panda",
+    "category": "minecraft",
+    "imageUrl": "/images/minecraft/panda.jpg"
+    },
+    {
+    "id": "14",
+    "name": "Pig",
+    "category": "minecraft",
+    "imageUrl": "/images/minecraft/pig.jpg"
+    },
+    {
+    "id": "15",
+    "name": "Piglin",
+    "category": "minecraft",
+    "imageUrl": "/images/minecraft/piglin.jpg"
+    },
+    {
+    "id": "16",
+    "name": "Pillager",
+    "category": "minecraft",
+    "imageUrl": "/images/minecraft/pillager.jpg"
+    },
+    {
+    "id": "17",
+    "name": "Sheep",
+    "category": "minecraft",
+    "imageUrl": "/images/minecraft/sheep.jpg"
+    },
+    {
+    "id": "18",
+    "name": "Skeleton",
+    "category": "minecraft",
+    "imageUrl": "/images/minecraft/skeleton.jpg"
+    },
+    {
+    "id": "19",
+    "name": "Spider",
+    "category": "minecraft",
+    "imageUrl": "/images/minecraft/spider.jpg"
+    },
+    {
+    "id": "20",
+    "name": "Steve",
+    "category": "minecraft",
+    "imageUrl": "/images/minecraft/steve.jpg"
+    },
+    {
+    "id": "21",
+    "name": "Turtle",
+    "category": "minecraft",
+    "imageUrl": "/images/minecraft/turtle.jpg"
+    },
+    {
+    "id": "22",
+    "name": "Villager",
+    "category": "minecraft",
+    "imageUrl": "/images/minecraft/villager.jpg"
+    },
+    {
+    "id": "23",
+    "name": "Witch",
+    "category": "minecraft",
+    "imageUrl": "/images/minecraft/witch.jpg"
+    },
+    {
+    "id": "24",
+    "name": "Wolf",
+    "category": "minecraft",
+    "imageUrl": "/images/minecraft/wolf.jpg"
+    },
+    {
+    "id": "25",
+    "name": "Zombie",
+    "category": "minecraft",
+    "imageUrl": "/images/minecraft/zombie.jpg"
+    }
+]
