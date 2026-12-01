@@ -39,7 +39,7 @@
     "id": "7",
     "name": "Ender Dragon",
     "category": "minecraft",
-    "imageUrl": "/images/minecraft/ender_dragon.jpg"
+    "imageUrl": "/images/minecraft/enderdragon.jpg"
     },
     {
     "id": "8",
@@ -63,7 +63,7 @@
     "id": "11",
     "name": "Iron Golem",
     "category": "minecraft",
-    "imageUrl": "/images/minecraft/iron_golem.jpg"
+    "imageUrl": "/images/minecraft/irongolem.jpg"
     },
     {
     "id": "12",
