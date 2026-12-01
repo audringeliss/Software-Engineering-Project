@@ -129,6 +129,13 @@ function CategorySelector({
         if (name.includes('memes')) return { icon: '😂', desc: 'Popular memes' };
         if (name.includes('nostalgia')) return { icon: '🎥', desc: 'Old animation characters' };
         if (name.includes('girly-pop')) return { icon: '🎀', desc: 'Girly animated characters' };
+        if (name.includes('aesthetics')) return { icon: '🖼️', desc: 'Different random aesthetics' };
+        if (name.includes('colors')) return { icon: '🎨', desc: 'Random & niche colors' };
+        if (name.includes('electronics')) return { icon: '💻', desc: 'Electronic devices' };
+        if (name.includes('minecraft')) return { icon: '🕹️', desc: 'Minecraft characters & mobs' };
+        if (name.includes('myths')) return { icon: '🐉', desc: 'Mythical creatures' };
+        if (name.includes('nature')) return { icon: '🌿', desc: 'Various plants' };
+        if (name.includes('universe')) return { icon: '🌌', desc: 'Cosmic themed objects' };
         return { icon: '✨', desc: 'Custom card deck' };
     };
 
