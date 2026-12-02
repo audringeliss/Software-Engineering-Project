@@ -1,0 +1,152 @@
+[
+    {
+    "id": "1",
+    "name": "Alarm",
+    "category": "electronics",
+    "imageUrl": "/images/electronics/alarm.jpg"
+    },
+    {
+    "id": "2",
+    "name": "Arcade",
+    "category": "electronics",
+    "imageUrl": "/images/electronics/arcade.jpg"
+    },
+    {
+    "id": "3",
+    "name": "Camera",
+    "category": "electronics",
+    "imageUrl": "/images/electronics/camera.jpg"
+    },
+    {
+    "id": "4",
+    "name": "Laptop",
+    "category": "electronics",
+    "imageUrl": "/images/electronics/laptop.jpg"
+    },
+    {
+    "id": "5",
+    "name": "Microphone",
+    "category": "electronics",
+    "imageUrl": "/images/electronics/microphone.jpg"
+    },
+    {
+    "id": "6",
+    "name": "Cassette",
+    "category": "electronics",
+    "imageUrl": "/images/electronics/cassette.jpg"
+    },
+    {
+    "id": "7",
+    "name": "Charger",
+    "category": "electronics",
+    "imageUrl": "/images/electronics/charger.jpg"
+    },
+    {
+    "id": "8",
+    "name": "Controller",
+    "category": "electronics",
+    "imageUrl": "/images/electronics/controller.jpg"
+    },
+    {
+    "id": "9",
+    "name": "GameBoy",
+    "category": "electronics",
+    "imageUrl": "/images/electronics/gameboy.jpg"
+    },
+    {
+    "id": "10",
+    "name": "Game Console",
+    "category": "electronics",
+    "imageUrl": "/images/electronics/gameconsole.jpg"
+    },
+    {
+    "id": "11",
+    "name": "Headphones",
+    "category": "electronics",
+    "imageUrl": "/images/electronics/headphones.jpg"
+    },
+    {
+    "id": "12",
+    "name": "Keyboard",
+    "category": "electronics",
+    "imageUrl": "/images/electronics/keyboard.jpg"
+    },
+    {
+    "id": "13",
+    "name": "Light",
+    "category": "electronics",
+    "imageUrl": "/images/electronics/light.jpg"
+    },
+    {
+    "id": "14",
+    "name": "Monitor",
+    "category": "electronics",
+    "imageUrl": "/images/electronics/monitor.jpg"
+    },
+    {
+    "id": "15",
+    "name": "Mouse",
+    "category": "electronics",
+    "imageUrl": "/images/electronics/mouse.jpg"
+    },
+    {
+    "id": "16",
+    "name": "Phone",
+    "category": "electronics",
+    "imageUrl": "/images/electronics/phone.jpg"
+    },
+    {
+    "id": "17",
+    "name": "Photobooth",
+    "category": "electronics",
+    "imageUrl": "/images/electronics/photobooth.jpg"
+    },
+    {
+    "id": "18",
+    "name": "Printer",
+    "category": "electronics",
+    "imageUrl": "/images/electronics/printer.jpg"
+    },
+    {
+    "id": "19",
+    "name": "Radio",
+    "category": "electronics",
+    "imageUrl": "/images/electronics/radio.jpg"
+    },
+    {
+    "id": "20",
+    "name": "Recorder",
+    "category": "electronics",
+    "imageUrl": "/images/electronics/recorder.jpg"
+    },
+    {
+    "id": "21",
+    "name": "Switch",
+    "category": "electronics",
+    "imageUrl": "/images/electronics/switch.jpg"
+    },
+    {
+    "id": "22",
+    "name": "TV",
+    "category": "electronics",
+    "imageUrl": "/images/electronics/tv.jpg"
+    },
+    {
+    "id": "23",
+    "name": "Typewriter",
+    "category": "electronics",
+    "imageUrl": "/images/electronics/typewriter.jpg"
+    },
+    {
+    "id": "24",
+    "name": "Ventilator",
+    "category": "electronics",
+    "imageUrl": "/images/electronics/ventilator.jpg"
+    },
+    {
+    "id": "25",
+    "name": "Vinyl Player",
+    "category": "electronics",
+    "imageUrl": "/images/electronics/vinylplayer.jpg"
+    }
+]

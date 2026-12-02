@@ -1,0 +1,182 @@
+[
+    {
+    "id": "1",
+    "name": "Antique",
+    "category": "aesthetics",
+    "imageUrl": "/images/aesthetics/antique.jpg"
+    },
+    {
+    "id": "2",
+    "name": "Art Deco",
+    "category": "aesthetics",
+    "imageUrl": "/images/aesthetics/artdeco.jpg"
+    },
+    {
+    "id": "3",
+    "name": "Bloom",
+    "category": "aesthetics",
+    "imageUrl": "/images/aesthetics/bloom.jpg"
+    },
+    {
+    "id": "4",
+    "name": "Coquette",
+    "category": "aesthetics",
+    "imageUrl": "/images/aesthetics/coquette.jpg"
+    },
+    {
+    "id": "5",
+    "name": "Cottage",
+    "category": "aesthetics",
+    "imageUrl": "/images/aesthetics/cottage.jpg"
+    },
+    {
+    "id": "6",
+    "name": "Cyber",
+    "category": "aesthetics",
+    "imageUrl": "/images/aesthetics/cyber.jpg"
+    },
+    {
+    "id": "7",
+    "name": "Cyberpunk",
+    "category": "aesthetics",
+    "imageUrl": "/images/aesthetics/cyberpunk.jpg"
+    },
+    {
+    "id": "8",
+    "name": "Dark Academia",
+    "category": "aesthetics",
+    "imageUrl": "/images/aesthetics/darkacademia.jpg"
+    },
+    {
+    "id": "9",
+    "name": "Dopamine",
+    "category": "aesthetics",
+    "imageUrl": "/images/aesthetics/dopamine.jpg"
+    },
+    {
+    "id": "10",
+    "name": "Emo",
+    "category": "aesthetics",
+    "imageUrl": "/images/aesthetics/emo.jpg"
+    },
+    {
+    "id": "11",
+    "name": "Forest",
+    "category": "aesthetics",
+    "imageUrl": "/images/aesthetics/forest.jpg"
+    },
+    {
+    "id": "12",
+    "name": "Gothic",
+    "category": "aesthetics",
+    "imageUrl": "/images/aesthetics/gothic.jpg"
+    },
+    {
+    "id": "13",
+    "name": "Grandma",
+    "category": "aesthetics",
+    "imageUrl": "/images/aesthetics/grandma.jpg"
+    },
+    {
+    "id": "14",
+    "name": "Horror",
+    "category": "aesthetics",
+    "imageUrl": "/images/aesthetics/horror.jpg"
+    },
+    {
+    "id": "15",
+    "name": "Kawaii",
+    "category": "aesthetics",
+    "imageUrl": "/images/aesthetics/kawaii.jpg"
+    },
+    {
+    "id": "16",
+    "name": "Kid",
+    "category": "aesthetics",
+    "imageUrl": "/images/aesthetics/kid.jpg"
+    },
+    {
+    "id": "17",
+    "name": "Light Academia",
+    "category": "aesthetics",
+    "imageUrl": "/images/aesthetics/lightacademia.jpg"
+    },
+    {
+    "id": "18",
+    "name": "Maximalism",
+    "category": "aesthetics",
+    "imageUrl": "/images/aesthetics/maximalism.jpg"
+    },
+    {
+    "id": "19",
+    "name": "Minimalism",
+    "category": "aesthetics",
+    "imageUrl": "/images/aesthetics/minimalism.jpg"
+    },
+    {
+    "id": "20",
+    "name": "Mushroom",
+    "category": "aesthetics",
+    "imageUrl": "/images/aesthetics/mushroom.jpg"
+    },
+    {
+    "id": "21",
+    "name": "Old Hollywood",
+    "category": "aesthetics",
+    "imageUrl": "/images/aesthetics/oldhollywood.jpg"
+    },
+    {
+    "id": "22",
+    "name": "Old Money",
+    "category": "aesthetics",
+    "imageUrl": "/images/aesthetics/oldmoney.jpg"
+    },
+    {
+    "id": "23",
+    "name": "Punk",
+    "category": "aesthetics",
+    "imageUrl": "/images/aesthetics/punk.jpg"
+    },
+    {
+    "id": "24",
+    "name": "Sea",
+    "category": "aesthetics",
+    "imageUrl": "/images/aesthetics/sea.jpg"
+    },
+    {
+    "id": "25",
+    "name": "Synthwave",
+    "category": "aesthetics",
+    "imageUrl": "/images/aesthetics/synthwave.jpg"
+    },
+    {
+    "id": "26",
+    "name": "Vampire",
+    "category": "aesthetics",
+    "imageUrl": "/images/aesthetics/vampire.jpg"
+    },
+    {
+    "id": "27",
+    "name": "Vintage",
+    "category": "aesthetics",
+    "imageUrl": "/images/aesthetics/vintage.jpg"
+    },
+    {
+    "id": "28",
+    "name": "Vinyl",
+    "category": "aesthetics",
+    "imageUrl": "/images/aesthetics/vinyl.jpg"
+    },
+    {
+    "id": "29",
+    "name": "Witch",
+    "category": "aesthetics",
+    "imageUrl": "/images/aesthetics/witch.jpg"
+    },
+    {
+    "id": "30",
+    "name": "Y2K",
+    "category": "aesthetics",
+    "imageUrl": "/images/aesthetics/y2k.jpg"
+    }
+]

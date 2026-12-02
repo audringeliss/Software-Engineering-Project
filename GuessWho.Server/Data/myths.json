@@ -1,0 +1,152 @@
+[
+  {
+    "id": "1",
+    "name": "Banshee",
+    "category": "myths",
+    "imageUrl": "/images/myths/banshee.jpg"
+  },
+  {
+    "id": "2",
+    "name": "Basilisk",
+    "category": "myths",
+    "imageUrl": "/images/myths/basilisk.jpg"
+  },
+  {
+    "id": "3",
+    "name": "Centaur",
+    "category": "myths",
+    "imageUrl": "/images/myths/centaur.jpg"
+  },
+  {
+    "id": "4",
+    "name": "Chimera",
+    "category": "myths",
+    "imageUrl": "/images/myths/chimera.jpg"
+  },
+  {
+    "id": "5",
+    "name": "Cyclops",
+    "category": "myths",
+    "imageUrl": "/images/myths/cyclops.jpg"
+  },
+  {
+    "id": "6",
+    "name": "Dragon",
+    "category": "myths",
+    "imageUrl": "/images/myths/dragon.jpg"
+  },
+  {
+    "id": "7",
+    "name": "Dwarf",
+    "category": "myths",
+    "imageUrl": "/images/myths/dwarf.jpg"
+  },
+  {
+    "id": "8",
+    "name": "Elf",
+    "category": "myths",
+    "imageUrl": "/images/myths/elf.jpg"
+  },
+  {
+    "id": "9",
+    "name": "Fairy",
+    "category": "myths",
+    "imageUrl": "/images/myths/fairy.jpg"
+  },
+  {
+    "id": "10",
+    "name": "Ghost",
+    "category": "myths",
+    "imageUrl": "/images/myths/ghost.jpg"
+  },
+  {
+    "id": "11",
+    "name": "Golem",
+    "category": "myths",
+    "imageUrl": "/images/myths/golem.jpg"
+  },
+  {
+    "id": "12",
+    "name": "Gorgon",
+    "category": "myths",
+    "imageUrl": "/images/myths/gorgon.jpg"
+  },
+  {
+    "id": "13",
+    "name": "Hydra",
+    "category": "myths",
+    "imageUrl": "/images/myths/hydra.jpg"
+  },
+  {
+    "id": "14",
+    "name": "Kraken",
+    "category": "myths",
+    "imageUrl": "/images/myths/kraken.jpg"
+  },
+  {
+    "id": "15",
+    "name": "Manticore",
+    "category": "myths",
+    "imageUrl": "/images/myths/manticore.jpg"
+  },
+  {
+    "id": "16",
+    "name": "Medusa",
+    "category": "myths",
+    "imageUrl": "/images/myths/medusa.jpg"
+  },
+  {
+    "id": "17",
+    "name": "Mermaid",
+    "category": "myths",
+    "imageUrl": "/images/myths/mermaid.jpg"
+  },
+  {
+    "id": "18",
+    "name": "Pegasus",
+    "category": "myths",
+    "imageUrl": "/images/myths/pegasus.jpg"
+  },
+  {
+    "id": "19",
+    "name": "Phoenix",
+    "category": "myths",
+    "imageUrl": "/images/myths/phoenix.jpg"
+  },
+  {
+    "id": "20",
+    "name": "Troll",
+    "category": "myths",
+    "imageUrl": "/images/myths/troll.jpg"
+  },
+  {
+    "id": "21",
+    "name": "Unicorn",
+    "category": "myths",
+    "imageUrl": "/images/myths/unicorn.jpg"
+  },
+  {
+    "id": "22",
+    "name": "Vampire",
+    "category": "myths",
+    "imageUrl": "/images/myths/vampire.jpg"
+  },
+  {
+    "id": "23",
+    "name": "Wendigo",
+    "category": "myths",
+    "imageUrl": "/images/myths/wendigo.jpg"
+  },
+  {
+    "id": "24",
+    "name": "Werewolf",
+    "category": "myths",
+    "imageUrl": "/images/myths/werewolf.jpg"
+  },
+  {
+    "id": "25",
+    "name": "Witch",
+    "category": "myths",
+    "imageUrl": "/images/myths/witch.jpg"
+  }
+]

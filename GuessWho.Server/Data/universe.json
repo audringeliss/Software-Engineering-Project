@@ -1,0 +1,212 @@
+[
+  {
+    "id": "1",
+    "name": "Andromeda",
+    "category": "universe",
+    "imageUrl": "/images/universe/andromeda.jpg"
+  },
+  {
+    "id": "2",
+    "name": "Asteroid",
+    "category": "universe",
+    "imageUrl": "/images/universe/asteroid.jpg"
+  },
+  {
+    "id": "3",
+    "name": "Astronaut",
+    "category": "universe",
+    "imageUrl": "/images/universe/astronaut.jpg"
+  },
+  {
+    "id": "4",
+    "name": "Black Hole",
+    "category": "universe",
+    "imageUrl": "/images/universe/blackhole.jpg"
+  },
+  {
+    "id": "5",
+    "name": "Cluster",
+    "category": "universe",
+    "imageUrl": "/images/universe/cluster.jpg"
+  },
+  {
+    "id": "6",
+    "name": "Comet",
+    "category": "universe",
+    "imageUrl": "/images/universe/comet.jpg"
+  },
+  {
+    "id": "7",
+    "name": "Cosmonaut",
+    "category": "universe",
+    "imageUrl": "/images/universe/cosmonaut.jpg"
+  },
+  {
+    "id": "8",
+    "name": "Earth",
+    "category": "universe",
+    "imageUrl": "/images/universe/earth.jpg"
+  },
+  {
+    "id": "9",
+    "name": "Europa",
+    "category": "universe",
+    "imageUrl": "/images/universe/europa.jpg"
+  },
+  {
+    "id": "10",
+    "name": "Ganymede",
+    "category": "universe",
+    "imageUrl": "/images/universe/ganymede.jpg"
+  },
+  {
+    "id": "11",
+    "name": "Hoag's Object",
+    "category": "universe",
+    "imageUrl": "/images/universe/hoagsobject.jpg"
+  },
+  {
+    "id": "12",
+    "name": "Jupiter",
+    "category": "universe",
+    "imageUrl": "/images/universe/jupiter.jpg"
+  },
+  {
+    "id": "13",
+    "name": "Kepler-22b",
+    "category": "universe",
+    "imageUrl": "/images/universe/kepler22b.jpg"
+  },
+  {
+    "id": "14",
+    "name": "Mars",
+    "category": "universe",
+    "imageUrl": "/images/universe/mars.jpg"
+  },
+  {
+    "id": "15",
+    "name": "Magellanic Cloud",
+    "category": "universe",
+    "imageUrl": "/images/universe/megallaniccloud.jpg"
+  },
+  {
+    "id": "16",
+    "name": "Mercury",
+    "category": "universe",
+    "imageUrl": "/images/universe/mercury.jpg"
+  },
+  {
+    "id": "17",
+    "name": "Meteor",
+    "category": "universe",
+    "imageUrl": "/images/universe/meteor.jpg"
+  },
+  {
+    "id": "18",
+    "name": "Milky Way",
+    "category": "universe",
+    "imageUrl": "/images/universe/milkyway.jpg"
+  },
+  {
+    "id": "19",
+    "name": "Nebula",
+    "category": "universe",
+    "imageUrl": "/images/universe/nebula.jpg"
+  },
+  {
+    "id": "20",
+    "name": "Neptune",
+    "category": "universe",
+    "imageUrl": "/images/universe/neptune.jpg"
+  },
+  {
+    "id": "21",
+    "name": "Proxima Centauri b",
+    "category": "universe",
+    "imageUrl": "/images/universe/proximacentaurib.jpg"
+  },
+  {
+    "id": "22",
+    "name": "Rocket",
+    "category": "universe",
+    "imageUrl": "/images/universe/rocket.jpg"
+  },
+  {
+    "id": "23",
+    "name": "Saturn",
+    "category": "universe",
+    "imageUrl": "/images/universe/saturn.jpg"
+  },
+  {
+    "id": "24",
+    "name": "Sagittarius A*",
+    "category": "universe",
+    "imageUrl": "/images/universe/sigittariusa.jpg"
+  },
+  {
+    "id": "25",
+    "name": "Supernova",
+    "category": "universe",
+    "imageUrl": "/images/universe/supernova.jpg"
+  },
+  {
+    "id": "26",
+    "name": "The Moon",
+    "category": "universe",
+    "imageUrl": "/images/universe/themoon.jpg"
+  },
+  {
+    "id": "27",
+    "name": "The Sun",
+    "category": "universe",
+    "imageUrl": "/images/universe/thesun.jpg"
+  },
+  {
+    "id": "28",
+    "name": "Titan",
+    "category": "universe",
+    "imageUrl": "/images/universe/titan.jpg"
+  },
+  {
+    "id": "29",
+    "name": "TRAPPIST-1e",
+    "category": "universe",
+    "imageUrl": "/images/universe/trappist1e.jpg"
+  },
+  {
+    "id": "30",
+    "name": "Triangulum",
+    "category": "universe",
+    "imageUrl": "/images/universe/triangulum.jpg"
+  },
+  {
+    "id": "31",
+    "name": "Universe",
+    "category": "universe",
+    "imageUrl": "/images/universe/universe.jpg"
+  },
+  {
+    "id": "32",
+    "name": "Uranus",
+    "category": "universe",
+    "imageUrl": "/images/universe/uranus.jpg"
+  },
+  {
+    "id": "33",
+    "name": "Venus",
+    "category": "universe",
+    "imageUrl": "/images/universe/venus.jpg"
+  },
+  {
+    "id": "34",
+    "name": "White Dwarf",
+    "category": "universe",
+    "imageUrl": "/images/universe/whitedwarf.jpg"
+  },
+  {
+    "id": "35",
+    "name": "Wormhole",
+    "category": "universe",
+    "imageUrl": "/images/universe/wormhole.jpg"
+  }
+]
