@@ -887,6 +887,7 @@ function GuessWhoContent() {
                                         eliminatedCards={peekEliminatedIds}
                                         canToggleCards={false}
                                         selectedCategory={selectedCategory}
+                                        showColumnSwitcher={false}
                                     />
                                 </div>
                             </div>
