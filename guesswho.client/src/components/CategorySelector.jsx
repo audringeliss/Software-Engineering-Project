@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 
 function formatCategoryLabel(raw) {
     const str = String(raw || '').trim();
@@ -7,6 +7,20 @@ function formatCategoryLabel(raw) {
         .split(/([-_\s]+)/)
         .map(part => (/^[-_\s]+$/.test(part) ? part : part.charAt(0).toUpperCase() + part.slice(1)))
         .join('');
+}
+
+function getColumnOptions(totalItems, maxColumns = 6) {
+    if (!totalItems || totalItems <= 1) return [1];
+
+    const factors = [];
+    for (let cols = 2; cols <= Math.min(maxColumns, totalItems); cols++) {
+        if (totalItems % cols === 0) {
+            factors.push(cols);
+        }
+    }
+
+    if (factors.length > 0) return factors;
+    return [2, 3, 4].filter(c => c <= totalItems);
 }
 
 function CategorySelector({
@@ -43,6 +57,23 @@ function CategorySelector({
 
         return { value, label, cardCount, thumbnailUrl, key: value || index };
     });
+
+    const columnOptions = useMemo(
+        () => getColumnOptions(categoryOptions.length, 6),
+        [categoryOptions.length]
+    );
+
+    const [columnsPerRow, setColumnsPerRow] = useState(() =>
+        columnOptions.includes(3) ? 3 : columnOptions[columnOptions.length - 1]
+    );
+
+    useEffect(() => {
+        if (!columnOptions.includes(columnsPerRow)) {
+            setColumnsPerRow(
+                columnOptions.includes(3) ? 3 : columnOptions[columnOptions.length - 1]
+            );
+        }
+    }, [columnOptions, columnsPerRow]);
 
     const activePreviewCategory = proposedCategory || previewCategory;
 
@@ -279,7 +310,10 @@ function CategorySelector({
 
     return (
         <>
-            <section className="category-selector panel">
+            <section
+                className="category-selector panel"
+                data-cols={columnsPerRow}
+            >
                 <div className="panel-heading">
                     <div>
                         <h2>Choose &amp; suggest a category</h2>
@@ -287,7 +321,30 @@ function CategorySelector({
                     </div>
                 </div>
 
-                <div className="category-tiles-grid">
+                {columnOptions.length > 1 && (
+                    <div className="category-row-toolbar">
+                        <span className="category-row-toolbar__label">Categories per row:</span>
+                        <div className="category-row-switcher" role="group" aria-label="Categories per row">
+                            {columnOptions.map(option => (
+                                <button
+                                    key={option}
+                                    type="button"
+                                    onClick={() => setColumnsPerRow(option)}
+                                    className={`category-row-btn ${columnsPerRow === option ? 'category-row-btn--active' : ''}`}
+                                    aria-pressed={columnsPerRow === option}
+                                >
+                                    {option}
+                                </button>
+                            ))}
+                        </div>
+                    </div>
+                )}
+
+                <div
+                    className="category-tiles-grid"
+                    data-cols={columnsPerRow}
+                    style={{ gridTemplateColumns: `repeat(${columnsPerRow}, minmax(0, 1fr))` }}
+                >
                     {categoryOptions.map(({ value, label, cardCount, thumbnailUrl, key }) => {
                         const isSelected = previewCategory === value && isModalOpen;
                         const meta = getCategoryMeta(label);
