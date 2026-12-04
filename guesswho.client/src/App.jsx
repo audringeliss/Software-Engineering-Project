@@ -13,6 +13,7 @@ import RoomChat from './components/RoomChat';
 const ROOM_SESSION_KEY = 'guesswhoRoomSession';
 const POPUP_DURATION_MS = 8000;
 const WRONG_GUESS_POPUP_MS = 5000;
+const MAX_TURN_SECONDS = 60;
 
 class ErrorBoundary extends Component {
     constructor(props) {
@@ -53,6 +54,36 @@ class ErrorBoundary extends Component {
         }
         return this.props.children;
     }
+}
+
+function TurnCountdown({ deadlineAt, label }) {
+    const [now, setNow] = useState(Date.now);
+
+    useEffect(() => {
+        if (!deadlineAt) return undefined;
+        const timer = window.setInterval(() => setNow(Date.now()), 1000);
+        return () => window.clearInterval(timer);
+    }, [deadlineAt]);
+
+    const deadline = deadlineAt ? Date.parse(deadlineAt) : Number.NaN;
+    const secondsRemaining = Number.isFinite(deadline)
+        ? Math.min(MAX_TURN_SECONDS, Math.max(0, Math.ceil((deadline - now) / 1000)))
+        : null;
+    const timeLabel = secondsRemaining === null
+        ? 'Syncing…'
+        : `${String(Math.floor(secondsRemaining / 60)).padStart(2, '0')}:${String(secondsRemaining % 60).padStart(2, '0')}`;
+
+    return (
+        <div
+            className={`turn-countdown ${secondsRemaining !== null && secondsRemaining <= 10 ? 'turn-countdown--urgent' : ''}`}
+            role="timer"
+            aria-label={`${label}: ${timeLabel}`}
+            aria-live="off"
+        >
+            <span>{label}</span>
+            <strong>{timeLabel}</strong>
+        </div>
+    );
 }
 
 function normalizeCards(cards) {
@@ -563,6 +594,13 @@ function GuessWhoContent() {
     const opponentName = myRole === 'creator'
         ? (roomState?.joinerName || 'Opponent')
         : (roomState?.creatorName || 'Opponent');
+    const turnCountdownLabel = roomState?.pendingQuestion
+        ? roomState.pendingQuestionAskedByRole === myRole
+            ? `${opponentName} is answering`
+            : 'Your time to answer'
+        : currentTurnRole === myRole
+            ? 'Your turn: ask or guess'
+            : `${opponentName}'s turn: ask or guess`;
     const totalCardsCount = roomState?.totalCardsCount ?? safeCards.length;
     const myOpenCount = myRole === 'creator'
         ? (roomState?.creatorOpenCardsCount ?? totalCardsCount)
@@ -759,6 +797,13 @@ function GuessWhoContent() {
                 </div>
             ) : (
                 <header className="game-header"><h1 className="game-title">GUESS WHO?</h1></header>
+            )}
+
+            {isPlaying && (
+                <TurnCountdown
+                    deadlineAt={roomState?.turnDeadlineAt}
+                    label={turnCountdownLabel}
+                />
             )}
 
             {gameError && <p className="game-error" role="alert">{gameError}</p>}

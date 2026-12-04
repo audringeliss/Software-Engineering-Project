@@ -116,6 +116,9 @@ namespace GuessWho.Server.Migrations
                     b.Property<string>("TargetCardId")
                         .HasColumnType("TEXT");
 
+                    b.Property<DateTime?>("TurnDeadlineAt")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("WinnerRole")
                         .HasColumnType("TEXT");
 

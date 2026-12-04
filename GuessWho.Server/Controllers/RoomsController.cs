@@ -13,15 +13,18 @@ public class RoomsController : ControllerBase
     private readonly GameRoomStore _roomStore;
     private readonly CardDataLoader _cardLoader;
     private readonly RoomActionExecutor<GameRoom> _executor;
+    private readonly GameTurnNotifier _turnNotifier;
 
     public RoomsController(
         GameRoomStore roomStore,
         CardDataLoader cardLoader,
-        RoomActionExecutor<GameRoom> executor)
+        RoomActionExecutor<GameRoom> executor,
+        GameTurnNotifier turnNotifier)
     {
         _roomStore = roomStore;
         _cardLoader = cardLoader;
         _executor = executor;
+        _turnNotifier = turnNotifier;
     }
 
     [HttpPost]
@@ -146,8 +149,9 @@ public class RoomsController : ControllerBase
     }
 
     [HttpPost("{code}/select-target")]
-    public IActionResult SelectTarget(string code, [FromBody] SelectTargetRequest request) =>
-        _executor.ExecuteForPlayer<object>(code, request.PlayerId, (room, role) =>
+    public async Task<IActionResult> SelectTarget(string code, [FromBody] SelectTargetRequest request)
+    {
+        var result = _executor.ExecuteForPlayer<object>(code, request.PlayerId, (room, role) =>
         {
             if (role == "creator")
             {
@@ -160,19 +164,41 @@ public class RoomsController : ControllerBase
 
             if (!string.IsNullOrEmpty(room.CreatorTargetCardId) && !string.IsNullOrEmpty(room.JoinerTargetCardId))
             {
-                room.Status = "Playing";
-                room.CurrentTurnRole = "creator";
+                if (room.Status != "Playing")
+                {
+                    room.Status = "Playing";
+                    room.CurrentTurnRole = "creator";
+                    room.TurnDeadlineAt = DateTime.UtcNow.AddSeconds(GameRoom.TurnDurationSeconds);
+                }
             }
 
             return BuildRoomStateResponse(room, role);
         });
 
+        return await BroadcastTurnStateAfterAsync(code, result);
+    }
+
     [HttpPost("{code}/questions")]
-    public IActionResult SubmitQuestion(string code, [FromBody] QuestionRequest request) =>
-        _executor.ExecuteForPlayer<object>(code, request.PlayerId, (room, role) =>
+    public async Task<IActionResult> SubmitQuestion(string code, [FromBody] QuestionRequest request)
+    {
+        var result = _executor.ExecuteForPlayer<object>(
+            code,
+            request.PlayerId,
+            (room, role) =>
         {
+            var now = DateTime.UtcNow;
+            if (room.Status != "Playing" ||
+                room.CurrentTurnRole != role ||
+                !string.IsNullOrWhiteSpace(room.PendingQuestion) ||
+                room.TurnDeadlineAt is not DateTime deadline ||
+                deadline <= now)
+            {
+                return null;
+            }
+
             room.PendingQuestion = request.QuestionText;
             room.PendingQuestionAskedByRole = role;
+            room.TurnDeadlineAt = now.AddSeconds(GameRoom.TurnDurationSeconds);
             room.LastWrongGuessId = null;
             room.LastWrongGuessByRole = null;
             room.LastWrongGuessCardId = null;
@@ -180,28 +206,55 @@ public class RoomsController : ControllerBase
             room.LastWrongGuessCardImageUrl = null;
 
             return BuildRoomStateResponse(room, role);
-        });
+        },
+            errorMessage: "You can only ask a question on your active turn before its deadline.",
+            returnBadRequestOnNull: true);
+
+        return await BroadcastTurnStateAfterAsync(code, result);
+    }
 
     [HttpPost("{code}/answers")]
-    public IActionResult SubmitAnswer(string code, [FromBody] AnswerRequest request) =>
-        _executor.ExecuteForPlayer<object>(code, request.PlayerId, (room, role) =>
+    public async Task<IActionResult> SubmitAnswer(string code, [FromBody] AnswerRequest request)
+    {
+        var result = _executor.ExecuteForPlayer<object>(
+            code,
+            request.PlayerId,
+            (room, role) =>
         {
+            var now = DateTime.UtcNow;
+            if (room.Status != "Playing" ||
+                string.IsNullOrWhiteSpace(room.PendingQuestion) ||
+                room.PendingQuestionAskedByRole != room.CurrentTurnRole ||
+                role == room.CurrentTurnRole ||
+                room.TurnDeadlineAt is not DateTime deadline ||
+                deadline <= now)
+            {
+                return null;
+            }
+
             room.QuestionHistory.Add(new RoomQuestionHistoryResponse(
-                room.PendingQuestion ?? string.Empty,
+                room.PendingQuestion,
                 request.IsTrue ? "True" : "False",
-                room.PendingQuestionAskedByRole ?? string.Empty
+                room.PendingQuestionAskedByRole
             ));
 
             room.PendingQuestion = null;
             room.PendingQuestionAskedByRole = null;
             room.CurrentTurnRole = room.CurrentTurnRole == "creator" ? "joiner" : "creator";
+            room.TurnDeadlineAt = now.AddSeconds(GameRoom.TurnDurationSeconds);
 
             return BuildRoomStateResponse(room, role);
-        });
+        },
+            errorMessage: "There is no question for you to answer or its deadline has passed.",
+            returnBadRequestOnNull: true);
+
+        return await BroadcastTurnStateAfterAsync(code, result);
+    }
 
     [HttpPost("{code}/guess")]
-    public IActionResult SubmitGuess(string code, [FromBody] GuessRequest request) =>
-        _executor.ExecuteForPlayer<object>(
+    public async Task<IActionResult> SubmitGuess(string code, [FromBody] GuessRequest request)
+    {
+        var result = _executor.ExecuteForPlayer<object>(
             code,
             request.PlayerId,
             (room, role) =>
@@ -221,6 +274,11 @@ public class RoomsController : ControllerBase
                     return null;
                 }
 
+                if (room.TurnDeadlineAt is not DateTime deadline || deadline <= DateTime.UtcNow)
+                {
+                    return null;
+                }
+
                 string? opponentTargetId = role == "creator" ? room.JoinerTargetCardId : room.CreatorTargetCardId;
                 bool isCorrect = !string.IsNullOrWhiteSpace(request.CardId) &&
                                  request.CardId.Equals(opponentTargetId, StringComparison.OrdinalIgnoreCase);
@@ -229,6 +287,7 @@ public class RoomsController : ControllerBase
                 {
                     room.Status = "GameOver";
                     room.WinnerRole = role;
+                    room.TurnDeadlineAt = null;
                     room.LastWrongGuessId = null;
                     room.LastWrongGuessByRole = null;
                     room.LastWrongGuessCardId = null;
@@ -247,12 +306,16 @@ public class RoomsController : ControllerBase
                     room.LastWrongGuessCardImageUrl = guessedCard?.ImageUrl ?? string.Empty;
                     room.LastWrongGuessId = Guid.NewGuid().ToString("N");
                     room.CurrentTurnRole = role == "creator" ? "joiner" : "creator";
+                    room.TurnDeadlineAt = DateTime.UtcNow.AddSeconds(GameRoom.TurnDurationSeconds);
                 }
 
                 return BuildRoomStateResponse(room, role);
             },
-            errorMessage: "You can only make a guess on your own turn during active play with no pending question.",
+            errorMessage: "You can only make a guess on your active turn before its deadline with no pending question.",
             returnBadRequestOnNull: true);
+
+        return await BroadcastTurnStateAfterAsync(code, result);
+    }
 
     [HttpPost("{code}/cards/flip")]
     public IActionResult FlipCard(string code, [FromBody] FlipCardRequest request) =>
@@ -345,6 +408,7 @@ public class RoomsController : ControllerBase
             room.ProposedCategory,
             room.ProposedCategoryByRole,
             room.CurrentTurnRole,
+            room.TurnDeadlineAt,
             room.PendingQuestion,
             room.PendingQuestionAskedByRole,
             room.WinnerRole,
@@ -369,6 +433,16 @@ public class RoomsController : ControllerBase
             OpponentFlippedCardIds = opponentFlippedSet,
             room.QuestionHistory
         };
+    }
+
+    private async Task<IActionResult> BroadcastTurnStateAfterAsync(string roomCode, IActionResult result)
+    {
+        if (result is OkObjectResult && _roomStore.Find(roomCode) is { } room)
+        {
+            await _turnNotifier.BroadcastAsync(room);
+        }
+
+        return result;
     }
 }
 

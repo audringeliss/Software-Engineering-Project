@@ -18,6 +18,8 @@ builder.Services.AddScoped<CardDataLoader>();
 builder.Services.AddSingleton<GameState>();
 builder.Services.AddSingleton<GameRoomStore>();
 builder.Services.AddSingleton<RoomActionExecutor<GameRoom>>();
+builder.Services.AddSingleton<GameTurnNotifier>();
+builder.Services.AddHostedService<GameTurnTimerService>();
 
 builder.Services.AddCors(options =>
 {

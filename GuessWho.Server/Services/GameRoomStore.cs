@@ -63,6 +63,8 @@ public sealed class GameRoomStore
         return _rooms.TryGetValue(code.Trim(), out var room) ? room : null;
     }
 
+    public IReadOnlyList<GameRoom> GetRoomsSnapshot() => _rooms.Values.ToList();
+
     public string? Join(GameRoom room, string playerName)
     {
         var roomLock = GetRoomLock(room.Code);
@@ -161,6 +163,7 @@ public sealed class GameRoomStore
             session.CreatorFlippedCardIdsJson = JsonSerializer.Serialize(room.CreatorFlippedCardIds);
             session.JoinerFlippedCardIdsJson = JsonSerializer.Serialize(room.JoinerFlippedCardIds);
             session.CurrentTurnRole = room.CurrentTurnRole;
+            session.TurnDeadlineAt = room.TurnDeadlineAt;
             session.PendingQuestion = room.PendingQuestion;
             session.PendingQuestionAskedByRole = room.PendingQuestionAskedByRole;
             session.LastWrongGuessId = room.LastWrongGuessId;
@@ -269,6 +272,11 @@ public sealed class GameRoomStore
                 CreatorTargetCardId = session.CreatorTargetCardId,
                 JoinerTargetCardId = session.JoinerTargetCardId,
                 CurrentTurnRole = session.CurrentTurnRole,
+                TurnDeadlineAt = session.TurnDeadlineAt is DateTime storedDeadline
+                    ? DateTime.SpecifyKind(storedDeadline, DateTimeKind.Utc)
+                    : (session.Status == "Playing"
+                        ? DateTime.UtcNow.AddSeconds(GameRoom.TurnDurationSeconds)
+                        : null),
                 PendingQuestion = session.PendingQuestion,
                 PendingQuestionAskedByRole = session.PendingQuestionAskedByRole,
                 LastWrongGuessId = session.LastWrongGuessId,

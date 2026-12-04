@@ -4,6 +4,8 @@ namespace GuessWho.Server.Services;
 
 public sealed class GameRoom
 {
+    public const int TurnDurationSeconds = 60;
+
     public string Code { get; init; } = string.Empty;
     public DateTime CreatedAt { get; init; } = DateTime.UtcNow;
     public DateTime LastActivityAt { get; set; } = DateTime.UtcNow;
@@ -34,6 +36,7 @@ public sealed class GameRoom
 
     // Turn tracking and Q&A routing
     public string CurrentTurnRole { get; set; } = "creator";
+    public DateTime? TurnDeadlineAt { get; set; }
     public string? PendingQuestion { get; set; }
     public string? PendingQuestionAskedByRole { get; set; }
 
@@ -48,6 +51,29 @@ public sealed class GameRoom
 
     // Game Over / Winner tracking for the guessing mechanic
     public string? WinnerRole { get; set; }
+
+    public TimedOutTurn? AdvanceExpiredTurn(DateTime now)
+    {
+        if (Status != "Playing" || TurnDeadlineAt is not DateTime deadline || deadline > now)
+        {
+            return null;
+        }
+
+        var timedOutRole = PendingQuestion is null
+            ? CurrentTurnRole
+            : PendingQuestionAskedByRole == "creator" ? "joiner" : "creator";
+        CurrentTurnRole = CurrentTurnRole == "creator" ? "joiner" : "creator";
+        PendingQuestion = null;
+        PendingQuestionAskedByRole = null;
+        LastWrongGuessId = null;
+        LastWrongGuessByRole = null;
+        LastWrongGuessCardId = null;
+        LastWrongGuessCardName = null;
+        LastWrongGuessCardImageUrl = null;
+        TurnDeadlineAt = now.AddSeconds(TurnDurationSeconds);
+
+        return new TimedOutTurn(timedOutRole, CurrentTurnRole, TurnDeadlineAt.Value);
+    }
 
     public void RequestRematch(string role)
     {
@@ -104,6 +130,7 @@ public sealed class GameRoom
         CreatorFlippedCardIds.Clear();
         JoinerFlippedCardIds.Clear();
         CurrentTurnRole = "creator";
+        TurnDeadlineAt = null;
         PendingQuestion = null;
         PendingQuestionAskedByRole = null;
         LastWrongGuessId = null;

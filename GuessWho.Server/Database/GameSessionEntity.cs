@@ -20,6 +20,7 @@ public sealed class GameSessionEntity
     public string CreatorFlippedCardIdsJson { get; set; } = "[]";
     public string JoinerFlippedCardIdsJson { get; set; } = "[]";
     public string CurrentTurnRole { get; set; } = "creator";
+    public DateTime? TurnDeadlineAt { get; set; }
     public string? PendingQuestion { get; set; }
     public string? PendingQuestionAskedByRole { get; set; }
     public string? LastWrongGuessId { get; set; }
