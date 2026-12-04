@@ -8,6 +8,7 @@ import QnaHistory from './components/QnaHistory';
 import QuestionPanel from './components/QuestionPanel';
 import RoomLobby from './components/RoomLobby';
 import GuessModal from './components/GuessModal';
+import RoomChat from './components/RoomChat';
 
 const ROOM_SESSION_KEY = 'guesswhoRoomSession';
 const POPUP_DURATION_MS = 8000;
@@ -713,6 +714,14 @@ function GuessWhoContent() {
             )}
 
             {gameError && <p className="game-error" role="alert">{gameError}</p>}
+
+            {activeRoomSession && (
+                <RoomChat
+                    key={`${activeRoomSession.roomCode}:${activeRoomSession.playerId}`}
+                    roomCode={activeRoomSession.roomCode}
+                    playerId={activeRoomSession.playerId}
+                />
+            )}
 
             {isGameOver ? (
                 <section
