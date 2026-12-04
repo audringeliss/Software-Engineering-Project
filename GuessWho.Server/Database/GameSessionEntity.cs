@@ -6,6 +6,10 @@ public sealed class GameSessionEntity
 {
     public string RoomCode { get; set; } = string.Empty;
     public string Status { get; set; } = string.Empty;
+    public int RoundNumber { get; set; } = 1;
+    public bool RematchCreatorAccepted { get; set; }
+    public bool RematchJoinerAccepted { get; set; }
+    public string CompletedGamesJson { get; set; } = "[]";
     public string? Category { get; set; }
     public string? ProposedCategory { get; set; }
     public string? ProposedCategoryByRole { get; set; }

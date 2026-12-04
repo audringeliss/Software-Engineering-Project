@@ -329,6 +329,23 @@
     color: #e2e8f0;
 }
 
+.game-over-rematch {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 24px;
+}
+
+.game-over-rematch .primary-button {
+    min-width: 190px;
+}
+
+.game-over-rematch__notice {
+    margin: 0;
+    color: #c4d9ff;
+}
+
 .game-over-reveals {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));

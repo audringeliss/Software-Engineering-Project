@@ -43,6 +43,12 @@ namespace GuessWho.Server.Migrations
                     b.Property<string>("Category")
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("CompletedGamesJson")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT")
+                        .HasDefaultValue("[]");
+
                     b.Property<string>("CreatorFlippedCardIdsJson")
                         .IsRequired()
                         .HasColumnType("TEXT");
@@ -87,6 +93,21 @@ namespace GuessWho.Server.Migrations
 
                     b.Property<string>("ProposedCategoryByRole")
                         .HasColumnType("TEXT");
+
+                    b.Property<bool>("RematchCreatorAccepted")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue(false);
+
+                    b.Property<bool>("RematchJoinerAccepted")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue(false);
+
+                    b.Property<int>("RoundNumber")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue(1);
 
                     b.Property<string>("Status")
                         .IsRequired()

@@ -147,6 +147,10 @@ public sealed class GameRoomStore
             var session = roomEntity.GameSession ?? new GameSessionEntity { RoomCode = room.Code };
             roomEntity.GameSession = session;
             session.Status = room.Status;
+            session.RoundNumber = room.RoundNumber;
+            session.RematchCreatorAccepted = room.RematchCreatorAccepted;
+            session.RematchJoinerAccepted = room.RematchJoinerAccepted;
+            session.CompletedGamesJson = JsonSerializer.Serialize(room.CompletedGames);
             session.Category = room.Category;
             session.ProposedCategory = room.ProposedCategory;
             session.ProposedCategoryByRole = room.ProposedCategoryByRole;
@@ -253,6 +257,9 @@ public sealed class GameRoomStore
                 JoinerId = joiner?.PlayerId,
                 JoinerName = joiner?.Name,
                 Status = session.Status,
+                RoundNumber = session.RoundNumber,
+                RematchCreatorAccepted = session.RematchCreatorAccepted,
+                RematchJoinerAccepted = session.RematchJoinerAccepted,
                 Category = session.Category,
                 ProposedCategory = session.ProposedCategory,
                 ProposedCategoryByRole = session.ProposedCategoryByRole,
@@ -290,6 +297,12 @@ public sealed class GameRoomStore
                     history.Question,
                     history.Answer,
                     history.AskedByRole));
+            }
+
+            foreach (var completedGame in JsonSerializer.Deserialize<List<CompletedGameRecord>>(session.CompletedGamesJson)
+                    ?? throw new InvalidOperationException($"Room {storedRoom.Code} has invalid completed game data."))
+            {
+                    room.CompletedGames.Add(completedGame);
             }
 
             _rooms.AddOrUpdate(room.Code, room, (_, _) =>

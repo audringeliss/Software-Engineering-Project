@@ -286,6 +286,24 @@ public class RoomsController : ControllerBase
             return BuildRoomStateResponse(room, role);
         });
 
+    [HttpPost("{code}/rematch")]
+    public IActionResult RequestRematch(string code, [FromBody] RematchRequest request) =>
+        _executor.ExecuteForPlayer<object>(
+            code,
+            request.PlayerId,
+            (room, role) =>
+            {
+                if (room.Status != "GameOver")
+                {
+                    return null;
+                }
+
+                room.RequestRematch(role);
+                return BuildRoomStateResponse(room, role);
+            },
+            errorMessage: "A rematch can only be requested after the match is over.",
+            returnBadRequestOnNull: true);
+
     private static object BuildRoomStateResponse(GameRoom room, string role)
     {
         var flippedSet = role == "creator" ? room.CreatorFlippedCardIds : room.JoinerFlippedCardIds;
@@ -319,6 +337,10 @@ public class RoomsController : ControllerBase
         {
             room.Code,
             room.Status,
+            room.RoundNumber,
+            room.RematchCreatorAccepted,
+            room.RematchJoinerAccepted,
+            CompletedGamesCount = room.CompletedGames.Count,
             room.Category,
             room.ProposedCategory,
             room.ProposedCategoryByRole,
