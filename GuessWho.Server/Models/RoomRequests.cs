@@ -68,3 +68,9 @@ public sealed record FlipRoomCardRequest
     [Required]
     public required string CardId { get; init; }
 }
+
+public sealed record RematchRequest
+{
+    [Required]
+    public required string PlayerId { get; init; }
+}

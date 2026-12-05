@@ -41,6 +41,10 @@ public class AppDbContext : DbContext
             entity.Property(session => session.BoardJson).IsRequired();
             entity.Property(session => session.CreatorFlippedCardIdsJson).IsRequired();
             entity.Property(session => session.JoinerFlippedCardIdsJson).IsRequired();
+            entity.Property(session => session.RoundNumber).HasDefaultValue(1);
+            entity.Property(session => session.RematchCreatorAccepted).HasDefaultValue(false);
+            entity.Property(session => session.RematchJoinerAccepted).HasDefaultValue(false);
+            entity.Property(session => session.CompletedGamesJson).IsRequired().HasDefaultValue("[]");
             entity.HasMany(session => session.QuestionHistory)
                 .WithOne(history => history.GameSession)
                 .HasForeignKey(history => history.RoomCode)

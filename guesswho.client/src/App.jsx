@@ -8,10 +8,12 @@ import QnaHistory from './components/QnaHistory';
 import QuestionPanel from './components/QuestionPanel';
 import RoomLobby from './components/RoomLobby';
 import GuessModal from './components/GuessModal';
+import RoomChat from './components/RoomChat';
 
 const ROOM_SESSION_KEY = 'guesswhoRoomSession';
 const POPUP_DURATION_MS = 8000;
 const WRONG_GUESS_POPUP_MS = 5000;
+const MAX_TURN_SECONDS = 60;
 
 class ErrorBoundary extends Component {
     constructor(props) {
@@ -54,6 +56,36 @@ class ErrorBoundary extends Component {
     }
 }
 
+function TurnCountdown({ deadlineAt, label }) {
+    const [now, setNow] = useState(Date.now);
+
+    useEffect(() => {
+        if (!deadlineAt) return undefined;
+        const timer = window.setInterval(() => setNow(Date.now()), 1000);
+        return () => window.clearInterval(timer);
+    }, [deadlineAt]);
+
+    const deadline = deadlineAt ? Date.parse(deadlineAt) : Number.NaN;
+    const secondsRemaining = Number.isFinite(deadline)
+        ? Math.min(MAX_TURN_SECONDS, Math.max(0, Math.ceil((deadline - now) / 1000)))
+        : null;
+    const timeLabel = secondsRemaining === null
+        ? 'Syncing…'
+        : `${String(Math.floor(secondsRemaining / 60)).padStart(2, '0')}:${String(secondsRemaining % 60).padStart(2, '0')}`;
+
+    return (
+        <div
+            className={`turn-countdown ${secondsRemaining !== null && secondsRemaining <= 10 ? 'turn-countdown--urgent' : ''}`}
+            role="timer"
+            aria-label={`${label}: ${timeLabel}`}
+            aria-live="off"
+        >
+            <span>{label}</span>
+            <strong>{timeLabel}</strong>
+        </div>
+    );
+}
+
 function normalizeCards(cards) {
     if (!Array.isArray(cards)) return [];
     return cards.map(card => ({
@@ -91,9 +123,29 @@ function GuessWhoContent() {
     const [answerPopup, setAnswerPopup] = useState(null);
     const [copiedRoomCode, setCopiedRoomCode] = useState(false);
     const roomStateVersion = useRef(0);
+    const lastRoundNumberRef = useRef(null);
     const prevMyHistoryCountRef = useRef(0);
     const lastSeenWrongGuessIdRef = useRef(null);
     const pendingWrongGuessCardRef = useRef(null);
+
+    const resetForNewRound = (state) => {
+        const roundNumber = state?.roundNumber;
+        if (typeof roundNumber !== 'number') return;
+
+        const previousRound = lastRoundNumberRef.current;
+        lastRoundNumberRef.current = roundNumber;
+        if (previousRound === null || roundNumber <= previousRound) return;
+
+        setSelectedTargetId(null);
+        setWinningCard(null);
+        setQuestionInput('');
+        setShowGuessModal(false);
+        setAnswerPopup(null);
+        setWrongGuessPopup(null);
+        prevMyHistoryCountRef.current = 0;
+        lastSeenWrongGuessIdRef.current = null;
+        pendingWrongGuessCardRef.current = null;
+    };
 
     useEffect(() => {
         if (!currentUser) return;
@@ -126,6 +178,7 @@ function GuessWhoContent() {
                 const state = await res.json();
                 if (!isActive || requestedVersion !== roomStateVersion.current) return;
 
+                resetForNewRound(state);
                 setRoomState(state);
                 if (state?.category) setSelectedCategory(state.category);
                 if (Array.isArray(state?.board) && state.board.length > 0) {
@@ -255,6 +308,7 @@ function GuessWhoContent() {
 
     const applyRoomState = (state) => {
         if (!state || typeof state !== 'object') return;
+        resetForNewRound(state);
         roomStateVersion.current += 1;
         setRoomState(state);
         setGameError('');
@@ -265,6 +319,7 @@ function GuessWhoContent() {
     const enterRoom = (membership) => {
         const session = { ...membership, playerName: currentUser };
         roomStateVersion.current += 1;
+        lastRoundNumberRef.current = null;
         prevMyHistoryCountRef.current = 0;
         lastSeenWrongGuessIdRef.current = null;
         pendingWrongGuessCardRef.current = null;
@@ -284,6 +339,7 @@ function GuessWhoContent() {
 
     const leaveRoom = () => {
         roomStateVersion.current += 1;
+        lastRoundNumberRef.current = null;
         prevMyHistoryCountRef.current = 0;
         lastSeenWrongGuessIdRef.current = null;
         pendingWrongGuessCardRef.current = null;
@@ -490,6 +546,24 @@ function GuessWhoContent() {
         }
     };
 
+    const handleRequestRematch = async () => {
+        if (!activeRoomSession) return;
+        setIsSubmitting(true);
+        try {
+            const res = await fetch(`/api/rooms/${encodeURIComponent(activeRoomSession.roomCode)}/rematch`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ playerId: activeRoomSession.playerId }),
+            });
+            if (!res.ok) throw new Error(await res.text());
+            applyRoomState(await res.json());
+        } catch (err) {
+            setGameError(err?.message || 'Could not request a rematch.');
+        } finally {
+            setIsSubmitting(false);
+        }
+    };
+
     if (!currentUser) {
         return (
             <div className="game-app">
@@ -504,6 +578,12 @@ function GuessWhoContent() {
     const isPlaying = roomState?.status === 'Playing';
     const hasSelectedTarget = Boolean(roomState?.hasSelectedTarget);
     const myRole = roomState?.role || activeRoomSession?.role;
+    const rematchAcceptedByMe = myRole === 'creator'
+        ? roomState?.rematchCreatorAccepted
+        : roomState?.rematchJoinerAccepted;
+    const rematchAcceptedByOpponent = myRole === 'creator'
+        ? roomState?.rematchJoinerAccepted
+        : roomState?.rematchCreatorAccepted;
     const currentTurnRole = roomState?.currentTurnRole || 'creator';
     const canMakeGuess =
         isPlaying &&
@@ -514,6 +594,13 @@ function GuessWhoContent() {
     const opponentName = myRole === 'creator'
         ? (roomState?.joinerName || 'Opponent')
         : (roomState?.creatorName || 'Opponent');
+    const turnCountdownLabel = roomState?.pendingQuestion
+        ? roomState.pendingQuestionAskedByRole === myRole
+            ? `${opponentName} is answering`
+            : 'Your time to answer'
+        : currentTurnRole === myRole
+            ? 'Your turn: ask or guess'
+            : `${opponentName}'s turn: ask or guess`;
     const totalCardsCount = roomState?.totalCardsCount ?? safeCards.length;
     const myOpenCount = myRole === 'creator'
         ? (roomState?.creatorOpenCardsCount ?? totalCardsCount)
@@ -712,7 +799,22 @@ function GuessWhoContent() {
                 <header className="game-header"><h1 className="game-title">GUESS WHO?</h1></header>
             )}
 
+            {isPlaying && (
+                <TurnCountdown
+                    deadlineAt={roomState?.turnDeadlineAt}
+                    label={turnCountdownLabel}
+                />
+            )}
+
             {gameError && <p className="game-error" role="alert">{gameError}</p>}
+
+            {activeRoomSession && (
+                <RoomChat
+                    key={`${activeRoomSession.roomCode}:${activeRoomSession.playerId}`}
+                    roomCode={activeRoomSession.roomCode}
+                    playerId={activeRoomSession.playerId}
+                />
+            )}
 
             {isGameOver ? (
                 <section
@@ -733,6 +835,26 @@ function GuessWhoContent() {
                             ? `You guessed ${opponentName}'s secret character correctly!`
                             : `${winnerLabel} guessed your secret character correctly.`}
                     </p>
+
+                    <div className="game-over-rematch" aria-live="polite">
+                        <button
+                            type="button"
+                            className="primary-button"
+                            onClick={handleRequestRematch}
+                            disabled={Boolean(rematchAcceptedByMe) || isSubmitting}
+                        >
+                            {rematchAcceptedByMe
+                                ? 'Waiting for opponent...'
+                                : rematchAcceptedByOpponent
+                                    ? 'Accept Rematch'
+                                    : 'Rematch'}
+                        </button>
+                        {rematchAcceptedByOpponent && !rematchAcceptedByMe && (
+                            <p className="game-over-rematch__notice">
+                                {opponentName} wants to play another round.
+                            </p>
+                        )}
+                    </div>
 
                     <div className="game-over-reveals">
                         <div className={`game-over-reveal ${didIWin ? 'game-over-reveal--victory' : 'game-over-reveal--defeat'}`}>
