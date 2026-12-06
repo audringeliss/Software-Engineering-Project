@@ -384,13 +384,17 @@ function GuessWhoContent() {
         }
     };
 
-    const handleProposeCategory = async (category) => {
+    const handleProposeCategory = async (category, boardSize = null) => {
         if (!activeRoomSession) return;
         try {
             const res = await fetch(`/api/rooms/${encodeURIComponent(activeRoomSession.roomCode)}/category/propose`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ playerId: activeRoomSession.playerId, category }),
+                body: JSON.stringify({
+                    playerId: activeRoomSession.playerId,
+                    category,
+                    boardSize,
+                }),
             });
             if (!res.ok) throw new Error(await res.text());
             applyRoomState(await res.json());
@@ -937,6 +941,7 @@ function GuessWhoContent() {
                 <CategorySelector
                     categories={categories}
                     proposedCategory={roomState?.proposedCategory}
+                    proposedBoardSize={roomState?.proposedBoardSize ?? roomState?.ProposedBoardSize}
                     proposedCategoryByRole={roomState?.proposedCategoryByRole}
                     myRole={myRole}
                     creatorName={roomState?.creatorName}

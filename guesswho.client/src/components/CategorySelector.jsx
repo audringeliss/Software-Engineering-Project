@@ -1,5 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 
+const SAMPLING_THRESHOLD = 25;
+const DEFAULT_BOARD_SIZE = 25;
+
 function formatCategoryLabel(raw) {
     const str = String(raw || '').trim();
     if (!str) return '';
@@ -23,9 +26,25 @@ function getColumnOptions(totalItems, maxColumns = 6) {
     return [2, 3, 4].filter(c => c <= totalItems);
 }
 
+function getBoardSizeOptions(totalCards) {
+    if (!totalCards || totalCards <= SAMPLING_THRESHOLD) return [];
+
+    const options = [];
+    for (let size = 20; size <= totalCards; size += 5) {
+        options.push(size);
+    }
+
+    if (!options.includes(totalCards)) {
+        options.push(totalCards);
+    }
+
+    return options;
+}
+
 function CategorySelector({
     categories,
     proposedCategory,
+    proposedBoardSize,
     proposedCategoryByRole,
     myRole,
     creatorName = 'Room Creator',
@@ -37,6 +56,7 @@ function CategorySelector({
     const [previewCategory, setPreviewCategory] = useState('');
     const [previewResult, setPreviewResult] = useState(null);
     const [isModalOpen, setIsModalOpen] = useState(false);
+    const [selectedBoardSize, setSelectedBoardSize] = useState(DEFAULT_BOARD_SIZE);
 
     const categoryOptions = categories.map((category, index) => {
         const isObj = typeof category === 'object' && category !== null;
@@ -185,10 +205,27 @@ function CategorySelector({
         ? previewCards.length
         : matchedOption?.cardCount;
 
+    const boardSizeOptions = useMemo(
+        () => getBoardSizeOptions(previewCount),
+        [previewCount]
+    );
+
+    useEffect(() => {
+        if (boardSizeOptions.length === 0) return;
+        if (!boardSizeOptions.includes(selectedBoardSize)) {
+            setSelectedBoardSize(
+                boardSizeOptions.includes(DEFAULT_BOARD_SIZE)
+                    ? DEFAULT_BOARD_SIZE
+                    : boardSizeOptions[boardSizeOptions.length - 1]
+            );
+        }
+    }, [boardSizeOptions, selectedBoardSize]);
+
     const handleSuggestClick = () => {
         if (!activePreviewCategory || !canRespond) return;
+        const boardSizeToSend = boardSizeOptions.length > 0 ? selectedBoardSize : null;
         setIsModalOpen(false);
-        onProposeCategory(activePreviewCategory);
+        onProposeCategory(activePreviewCategory, boardSizeToSend);
     };
 
     const handleWithdrawProposal = () => {
@@ -243,9 +280,11 @@ function CategorySelector({
                     <p className="category-proposal__message">
                         <strong>{isMyProposal ? 'You' : proposerName}</strong> suggested{' '}
                         <span>{previewLabel}</span>
-                        {typeof previewCount === 'number' && (
+                        {typeof proposedBoardSize === 'number' ? (
+                            <span className="category-proposal__count"> ({proposedBoardSize} cards on board)</span>
+                        ) : typeof previewCount === 'number' ? (
                             <span className="category-proposal__count"> ({previewCount} cards)</span>
-                        )}
+                        ) : null}
                     </p>
                     <p className="category-proposal__waiting">
                         {isMyProposal
@@ -292,6 +331,11 @@ function CategorySelector({
                             {typeof previewCount === 'number' && (
                                 <span className="category-preview__count-pill">
                                     {previewCount} {previewCount === 1 ? 'card' : 'cards'}
+                                </span>
+                            )}
+                            {typeof proposedBoardSize === 'number' && (
+                                <span className="category-preview__count-pill">
+                                    Board: {proposedBoardSize} cards
                                 </span>
                             )}
                         </div>
@@ -421,6 +465,25 @@ function CategorySelector({
                         </div>
 
                         <div className="category-preview-modal__footer">
+                            {boardSizeOptions.length > 0 && (
+                                <div className="category-row-toolbar" style={{ margin: '0 auto 0 0' }}>
+                                    <span className="category-row-toolbar__label">Board size:</span>
+                                    <div className="category-row-switcher" role="group" aria-label="Board size">
+                                        {boardSizeOptions.map(size => (
+                                            <button
+                                                key={size}
+                                                type="button"
+                                                onClick={() => setSelectedBoardSize(size)}
+                                                className={`category-row-btn ${selectedBoardSize === size ? 'category-row-btn--active' : ''}`}
+                                                aria-pressed={selectedBoardSize === size}
+                                            >
+                                                {size}
+                                            </button>
+                                        ))}
+                                    </div>
+                                </div>
+                            )}
+
                             <button
                                 type="button"
                                 className="reset-board-btn"
@@ -434,7 +497,12 @@ function CategorySelector({
                                 onClick={handleSuggestClick}
                                 disabled={!canRespond}
                             >
-                                Suggest {previewLabel}{typeof previewCount === 'number' ? ` (${previewCount} cards)` : ''}
+                                Suggest {previewLabel}
+                                {boardSizeOptions.length > 0
+                                    ? ` (${selectedBoardSize} cards)`
+                                    : typeof previewCount === 'number'
+                                        ? ` (${previewCount} cards)`
+                                        : ''}
                             </button>
                         </div>
                     </div>
