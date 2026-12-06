@@ -310,7 +310,7 @@ public sealed class GameRoomStore
             foreach (var completedGame in JsonSerializer.Deserialize<List<CompletedGameRecord>>(session.CompletedGamesJson)
                     ?? throw new InvalidOperationException($"Room {storedRoom.Code} has invalid completed game data."))
             {
-                    room.CompletedGames.Add(completedGame);
+                room.CompletedGames.Add(completedGame);
             }
 
             _rooms.AddOrUpdate(room.Code, room, (_, _) =>

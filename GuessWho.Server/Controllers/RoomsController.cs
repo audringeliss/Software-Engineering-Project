@@ -102,6 +102,7 @@ public class RoomsController : ControllerBase
         _executor.ExecuteForPlayer<object>(code, request.PlayerId, (room, role) =>
         {
             room.ProposedCategory = request.Category;
+            room.ProposedBoardSize = request.BoardSize;
             room.ProposedCategoryByRole = role;
             room.Status = "CategoryProposed";
 
@@ -135,11 +136,19 @@ public class RoomsController : ControllerBase
             {
                 room.Category = room.ProposedCategory;
                 room.Status = "SelectingTarget";
-                room.Board = categoryCards;
+                BoardLayoutHelper.ApplyDeterministicBoard(
+                    room,
+                    room.ProposedCategory,
+                    categoryCards,
+                    room.ProposedBoardSize);
+                room.ProposedCategory = null;
+                room.ProposedBoardSize = null;
+                room.ProposedCategoryByRole = null;
             }
             else
             {
                 room.ProposedCategory = null;
+                room.ProposedBoardSize = null;
                 room.ProposedCategoryByRole = null;
                 room.Status = "WaitingForCategory";
             }
@@ -405,7 +414,10 @@ public class RoomsController : ControllerBase
             room.RematchJoinerAccepted,
             CompletedGamesCount = room.CompletedGames.Count,
             room.Category,
+            room.BoardSize,
+            room.LayoutSeed,
             room.ProposedCategory,
+            room.ProposedBoardSize,
             room.ProposedCategoryByRole,
             room.CurrentTurnRole,
             room.TurnDeadlineAt,
@@ -475,6 +487,9 @@ public class ProposeCategoryRequest
 
     [JsonPropertyName("category")]
     public string Category { get; set; } = string.Empty;
+
+    [JsonPropertyName("boardSize")]
+    public int? BoardSize { get; set; }
 }
 
 public class RespondCategoryRequest

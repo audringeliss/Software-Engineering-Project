@@ -16,11 +16,15 @@ public sealed class GameRoom
     public string Status { get; set; } = "WaitingForPlayer";
     public int RoundNumber { get; set; } = 1;
     public string? Category { get; set; }
+    public int? LayoutSeed { get; set; }
+    public int? BoardSize { get; set; }
+    public List<string> BoardCardIds { get; set; } = new();
     public bool RematchCreatorAccepted { get; set; }
     public bool RematchJoinerAccepted { get; set; }
 
     // Category proposal states
     public string? ProposedCategory { get; set; }
+    public int? ProposedBoardSize { get; set; }
     public string? ProposedCategoryByRole { get; set; }
 
     public List<Card> Board { get; set; } = new();
@@ -121,7 +125,11 @@ public sealed class GameRoom
         RoundNumber++;
         Status = "WaitingForCategory";
         Category = null;
+        LayoutSeed = null;
+        BoardSize = null;
+        BoardCardIds.Clear();
         ProposedCategory = null;
+        ProposedBoardSize = null;
         ProposedCategoryByRole = null;
         Board = new List<Card>();
         TargetCardId = null;
