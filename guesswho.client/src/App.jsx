@@ -580,6 +580,15 @@ function GuessWhoContent() {
     const safeCards = Array.isArray(cards) ? cards : [];
     const isGameOver = roomState?.status === 'GameOver';
     const isPlaying = roomState?.status === 'Playing';
+    const isPickingTarget = roomState?.status === 'SelectingTarget';
+    const isPickingCategory =
+        !isGameOver &&
+        roomState?.status !== 'WaitingForPlayer' &&
+        (!selectedCategory || roomState?.status === 'WaitingForCategory' || roomState?.status === 'CategoryProposed');
+    const canShowRoomChat =
+        Boolean(activeRoomSession) &&
+        !isGameOver &&
+        (isPickingCategory || isPickingTarget || isPlaying);
     const hasSelectedTarget = Boolean(roomState?.hasSelectedTarget);
     const myRole = roomState?.role || activeRoomSession?.role;
     const rematchAcceptedByMe = myRole === 'creator'
@@ -812,11 +821,13 @@ function GuessWhoContent() {
 
             {gameError && <p className="game-error" role="alert">{gameError}</p>}
 
-            {activeRoomSession && (
+            {canShowRoomChat && (
                 <RoomChat
                     key={`${activeRoomSession.roomCode}:${activeRoomSession.playerId}`}
                     roomCode={activeRoomSession.roomCode}
                     playerId={activeRoomSession.playerId}
+                    playerName={currentUser}
+                    myRole={myRole}
                 />
             )}
 

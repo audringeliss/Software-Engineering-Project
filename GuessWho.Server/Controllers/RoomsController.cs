@@ -98,6 +98,61 @@ public class RoomsController : ControllerBase
         return Ok(BuildRoomStateResponse(room, role));
     }
 
+    [HttpGet("{code}/chat")]
+    public IActionResult GetRoomChat(string code, [FromQuery] string playerId)
+    {
+        var room = _roomStore.Find(code);
+        if (room == null)
+        {
+            return NotFound("Room not found.");
+        }
+
+        var role = GameRoomStore.GetRole(room, playerId);
+        if (role == null)
+        {
+            return Unauthorized("Invalid player.");
+        }
+
+        lock (room.ChatMessages)
+        {
+            return Ok(room.ChatMessages.TakeLast(100).ToList());
+        }
+    }
+
+    [HttpPost("{code}/chat")]
+    public IActionResult PostRoomChat(string code, [FromBody] SendRoomChatRequest request) =>
+        _executor.ExecuteForPlayer<object>(
+            code,
+            request.PlayerId,
+            (room, role) =>
+            {
+                var text = request.Text?.Trim();
+                if (string.IsNullOrWhiteSpace(text))
+                {
+                    return null;
+                }
+
+                string senderName = role == "creator"
+                    ? (string.IsNullOrWhiteSpace(room.CreatorName) ? "Player 1" : room.CreatorName)
+                    : (string.IsNullOrWhiteSpace(room.JoinerName) ? "Player 2" : room.JoinerName);
+
+                var message = new RoomChatMessage(
+                    Id: Guid.NewGuid().ToString("N"),
+                    SenderName: senderName,
+                    SenderRole: role,
+                    Text: text.Length > 300 ? text[..300] : text,
+                    CreatedAt: DateTime.UtcNow);
+
+                lock (room.ChatMessages)
+                {
+                    room.ChatMessages.Add(message);
+                }
+
+                return message;
+            },
+            errorMessage: "Message cannot be empty.",
+            returnBadRequestOnNull: true);
+
     [HttpPost("{code}/category/propose")]
     public IActionResult ProposeCategory(string code, [FromBody] ProposeCategoryRequest request) =>
         _executor.ExecuteForPlayer<object>(code, request.PlayerId, (room, role) =>
@@ -576,6 +631,15 @@ public class FlipCardRequest
 
     [JsonPropertyName("cardId")]
     public string CardId { get; set; } = string.Empty;
+}
+
+public class SendRoomChatRequest
+{
+    [JsonPropertyName("playerId")]
+    public string PlayerId { get; set; } = string.Empty;
+
+    [JsonPropertyName("text")]
+    public string Text { get; set; } = string.Empty;
 }
 
 public class RoomMembershipResponse

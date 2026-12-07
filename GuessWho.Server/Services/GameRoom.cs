@@ -51,6 +51,7 @@ public sealed class GameRoom
     public string? LastWrongGuessCardImageUrl { get; set; }
 
     public List<RoomQuestionHistoryResponse> QuestionHistory { get; } = new();
+    public List<RoomChatMessage> ChatMessages { get; } = new();
     public List<CompletedGameRecord> CompletedGames { get; } = new();
 
     // Game Over / Winner tracking for the guessing mechanic

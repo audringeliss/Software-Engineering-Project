@@ -12,6 +12,13 @@ public sealed record RoomCardResponse(
 
 public sealed record RoomQuestionHistoryResponse(string Question, string Answer, string AskedByRole);
 
+public sealed record RoomChatMessage(
+    string Id,
+    string SenderName,
+    string SenderRole,
+    string Text,
+    DateTime CreatedAt);
+
 public sealed record RoomStateResponse(
     string RoomCode,
     string Role,
