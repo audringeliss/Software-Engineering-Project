@@ -154,7 +154,11 @@ public sealed class GameRoomStore
             session.RematchJoinerAccepted = room.RematchJoinerAccepted;
             session.CompletedGamesJson = JsonSerializer.Serialize(room.CompletedGames);
             session.Category = room.Category;
+            session.BoardSize = room.BoardSize;
+            session.LayoutSeed = room.LayoutSeed;
+            session.BoardCardIdsJson = JsonSerializer.Serialize(room.BoardCardIds);
             session.ProposedCategory = room.ProposedCategory;
+            session.ProposedBoardSize = room.ProposedBoardSize;
             session.ProposedCategoryByRole = room.ProposedCategoryByRole;
             session.BoardJson = JsonSerializer.Serialize(room.Board);
             session.TargetCardId = room.TargetCardId;
@@ -226,7 +230,6 @@ public sealed class GameRoomStore
         var cutoffTime = DateTime.UtcNow.AddHours(-2);
         var gameOverCutoff = DateTime.UtcNow.AddMinutes(-15);
 
-        // Perform cleanup filtering in-memory to prevent EF Core translation errors on unmapped properties
         var staleRoomCodes = storedRooms
             .Where(room => room.GameSession != null &&
                 (room.CreatedAt < cutoffTime ||
@@ -250,6 +253,13 @@ public sealed class GameRoomStore
             var session = storedRoom.GameSession
                 ?? throw new InvalidOperationException($"Room {storedRoom.Code} has no game session.");
 
+            var restoredBoard = JsonSerializer.Deserialize<List<Card>>(session.BoardJson)
+                ?? throw new InvalidOperationException($"Room {storedRoom.Code} has invalid board data.");
+            var restoredBoardCardIds = string.IsNullOrWhiteSpace(session.BoardCardIdsJson)
+                ? restoredBoard.Select(card => card.Id).ToList()
+                : (JsonSerializer.Deserialize<List<string>>(session.BoardCardIdsJson)
+                    ?? throw new InvalidOperationException($"Room {storedRoom.Code} has invalid board card IDs."));
+
             var room = new GameRoom
             {
                 Code = storedRoom.Code,
@@ -264,10 +274,13 @@ public sealed class GameRoomStore
                 RematchCreatorAccepted = session.RematchCreatorAccepted,
                 RematchJoinerAccepted = session.RematchJoinerAccepted,
                 Category = session.Category,
+                BoardSize = session.BoardSize ?? restoredBoard.Count,
+                LayoutSeed = session.LayoutSeed,
+                BoardCardIds = restoredBoardCardIds,
                 ProposedCategory = session.ProposedCategory,
+                ProposedBoardSize = session.ProposedBoardSize,
                 ProposedCategoryByRole = session.ProposedCategoryByRole,
-                Board = JsonSerializer.Deserialize<List<Card>>(session.BoardJson)
-                    ?? throw new InvalidOperationException($"Room {storedRoom.Code} has invalid board data."),
+                Board = restoredBoard,
                 TargetCardId = session.TargetCardId,
                 CreatorTargetCardId = session.CreatorTargetCardId,
                 JoinerTargetCardId = session.JoinerTargetCardId,

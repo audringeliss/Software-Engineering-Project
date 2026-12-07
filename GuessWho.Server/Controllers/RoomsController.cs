@@ -10,6 +10,10 @@ namespace GuessWho.Server.Controllers;
 [Route("api/rooms")]
 public class RoomsController : ControllerBase
 {
+    private const int SamplingThreshold = 25;
+    private const int DefaultSampledBoardSize = 25;
+    private const int MinSampledBoardSize = 5;
+
     private readonly GameRoomStore _roomStore;
     private readonly CardDataLoader _cardLoader;
     private readonly RoomActionExecutor<GameRoom> _executor;
@@ -54,13 +58,11 @@ public class RoomsController : ControllerBase
             throw new RoomNotFoundException(string.Empty);
         }
 
-        // 1. Verify the room exists first to throw RoomNotFoundException (404) if missing
         _ = _roomStore.Find(targetCode)
             ?? throw new RoomNotFoundException(targetCode);
 
         string? joinerId = null;
 
-        // 2. Execute atomically so the join state is persisted to SQLite via EF Core
         var room = _roomStore.ExecuteAtomic(targetCode, baseRoom =>
         {
             if (baseRoom == null) return null;
@@ -69,7 +71,6 @@ public class RoomsController : ControllerBase
             return baseRoom;
         });
 
-        // 3. If joinerId is null, the room was full -> throw RoomFullException (400)
         if (room == null || joinerId == null)
         {
             throw new RoomFullException(targetCode);
@@ -102,7 +103,7 @@ public class RoomsController : ControllerBase
         _executor.ExecuteForPlayer<object>(code, request.PlayerId, (room, role) =>
         {
             room.ProposedCategory = request.Category;
-            room.ProposedBoardSize = request.BoardSize;
+            room.ProposedBoardSize = NormalizeProposedBoardSize(request.BoardSize);
             room.ProposedCategoryByRole = role;
             room.Status = "CategoryProposed";
 
@@ -134,13 +135,14 @@ public class RoomsController : ControllerBase
         {
             if (request.Accept && room.ProposedCategory != null && categoryCards != null)
             {
+                int? effectiveBoardSize = ResolveEffectiveBoardSize(room.ProposedBoardSize, categoryCards.Count);
                 room.Category = room.ProposedCategory;
                 room.Status = "SelectingTarget";
                 BoardLayoutHelper.ApplyDeterministicBoard(
                     room,
                     room.ProposedCategory,
                     categoryCards,
-                    room.ProposedBoardSize);
+                    effectiveBoardSize);
                 room.ProposedCategory = null;
                 room.ProposedBoardSize = null;
                 room.ProposedCategoryByRole = null;
@@ -155,6 +157,33 @@ public class RoomsController : ControllerBase
 
             return BuildRoomStateResponse(room, role);
         });
+    }
+
+    private static int? NormalizeProposedBoardSize(int? requestedSize)
+    {
+        if (requestedSize is null or <= 0)
+        {
+            return null;
+        }
+
+        return Math.Clamp(requestedSize.Value, MinSampledBoardSize, 500);
+    }
+
+    private static int? ResolveEffectiveBoardSize(int? requestedSize, int totalAvailableCards)
+    {
+        if (totalAvailableCards <= 0)
+        {
+            return null;
+        }
+
+        if (totalAvailableCards <= SamplingThreshold)
+        {
+            return totalAvailableCards;
+        }
+
+        int desired = requestedSize ?? DefaultSampledBoardSize;
+        int minAllowed = Math.Min(MinSampledBoardSize, totalAvailableCards);
+        return Math.Clamp(desired, minAllowed, totalAvailableCards);
     }
 
     [HttpPost("{code}/select-target")]
@@ -194,28 +223,28 @@ public class RoomsController : ControllerBase
             code,
             request.PlayerId,
             (room, role) =>
-        {
-            var now = DateTime.UtcNow;
-            if (room.Status != "Playing" ||
-                room.CurrentTurnRole != role ||
-                !string.IsNullOrWhiteSpace(room.PendingQuestion) ||
-                room.TurnDeadlineAt is not DateTime deadline ||
-                deadline <= now)
             {
-                return null;
-            }
+                var now = DateTime.UtcNow;
+                if (room.Status != "Playing" ||
+                    room.CurrentTurnRole != role ||
+                    !string.IsNullOrWhiteSpace(room.PendingQuestion) ||
+                    room.TurnDeadlineAt is not DateTime deadline ||
+                    deadline <= now)
+                {
+                    return null;
+                }
 
-            room.PendingQuestion = request.QuestionText;
-            room.PendingQuestionAskedByRole = role;
-            room.TurnDeadlineAt = now.AddSeconds(GameRoom.TurnDurationSeconds);
-            room.LastWrongGuessId = null;
-            room.LastWrongGuessByRole = null;
-            room.LastWrongGuessCardId = null;
-            room.LastWrongGuessCardName = null;
-            room.LastWrongGuessCardImageUrl = null;
+                room.PendingQuestion = request.QuestionText;
+                room.PendingQuestionAskedByRole = role;
+                room.TurnDeadlineAt = now.AddSeconds(GameRoom.TurnDurationSeconds);
+                room.LastWrongGuessId = null;
+                room.LastWrongGuessByRole = null;
+                room.LastWrongGuessCardId = null;
+                room.LastWrongGuessCardName = null;
+                room.LastWrongGuessCardImageUrl = null;
 
-            return BuildRoomStateResponse(room, role);
-        },
+                return BuildRoomStateResponse(room, role);
+            },
             errorMessage: "You can only ask a question on your active turn before its deadline.",
             returnBadRequestOnNull: true);
 
@@ -229,31 +258,31 @@ public class RoomsController : ControllerBase
             code,
             request.PlayerId,
             (room, role) =>
-        {
-            var now = DateTime.UtcNow;
-            if (room.Status != "Playing" ||
-                string.IsNullOrWhiteSpace(room.PendingQuestion) ||
-                room.PendingQuestionAskedByRole != room.CurrentTurnRole ||
-                role == room.CurrentTurnRole ||
-                room.TurnDeadlineAt is not DateTime deadline ||
-                deadline <= now)
             {
-                return null;
-            }
+                var now = DateTime.UtcNow;
+                if (room.Status != "Playing" ||
+                    string.IsNullOrWhiteSpace(room.PendingQuestion) ||
+                    room.PendingQuestionAskedByRole != room.CurrentTurnRole ||
+                    role == room.CurrentTurnRole ||
+                    room.TurnDeadlineAt is not DateTime deadline ||
+                    deadline <= now)
+                {
+                    return null;
+                }
 
-            room.QuestionHistory.Add(new RoomQuestionHistoryResponse(
-                room.PendingQuestion,
-                request.IsTrue ? "True" : "False",
-                room.PendingQuestionAskedByRole
-            ));
+                room.QuestionHistory.Add(new RoomQuestionHistoryResponse(
+                    room.PendingQuestion,
+                    request.IsTrue ? "True" : "False",
+                    room.PendingQuestionAskedByRole
+                ));
 
-            room.PendingQuestion = null;
-            room.PendingQuestionAskedByRole = null;
-            room.CurrentTurnRole = room.CurrentTurnRole == "creator" ? "joiner" : "creator";
-            room.TurnDeadlineAt = now.AddSeconds(GameRoom.TurnDurationSeconds);
+                room.PendingQuestion = null;
+                room.PendingQuestionAskedByRole = null;
+                room.CurrentTurnRole = room.CurrentTurnRole == "creator" ? "joiner" : "creator";
+                room.TurnDeadlineAt = now.AddSeconds(GameRoom.TurnDurationSeconds);
 
-            return BuildRoomStateResponse(room, role);
-        },
+                return BuildRoomStateResponse(room, role);
+            },
             errorMessage: "There is no question for you to answer or its deadline has passed.",
             returnBadRequestOnNull: true);
 
@@ -414,7 +443,7 @@ public class RoomsController : ControllerBase
             room.RematchJoinerAccepted,
             CompletedGamesCount = room.CompletedGames.Count,
             room.Category,
-            room.BoardSize,
+            BoardSize = room.BoardSize ?? room.Board.Count,
             room.LayoutSeed,
             room.ProposedCategory,
             room.ProposedBoardSize,

@@ -36,9 +36,16 @@ namespace GuessWho.Server.Migrations
                     b.Property<string>("RoomCode")
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("BoardCardIdsJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("BoardJson")
                         .IsRequired()
                         .HasColumnType("TEXT");
+
+                    b.Property<int?>("BoardSize")
+                        .HasColumnType("INTEGER");
 
                     b.Property<string>("Category")
                         .HasColumnType("TEXT");
@@ -82,11 +89,17 @@ namespace GuessWho.Server.Migrations
                     b.Property<string>("LastWrongGuessId")
                         .HasColumnType("TEXT");
 
+                    b.Property<int?>("LayoutSeed")
+                        .HasColumnType("INTEGER");
+
                     b.Property<string>("PendingQuestion")
                         .HasColumnType("TEXT");
 
                     b.Property<string>("PendingQuestionAskedByRole")
                         .HasColumnType("TEXT");
+
+                    b.Property<int?>("ProposedBoardSize")
+                        .HasColumnType("INTEGER");
 
                     b.Property<string>("ProposedCategory")
                         .HasColumnType("TEXT");

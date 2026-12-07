@@ -605,7 +605,10 @@ function GuessWhoContent() {
         : currentTurnRole === myRole
             ? 'Your turn: ask or guess'
             : `${opponentName}'s turn: ask or guess`;
-    const totalCardsCount = roomState?.totalCardsCount ?? safeCards.length;
+    const totalCardsCount = roomState?.boardSize ?? roomState?.totalCardsCount ?? safeCards.length;
+    const activeCategoryLabel = roomState?.category || selectedCategory;
+    const activeRoundNumber = roomState?.roundNumber ?? 1;
+    const activeLayoutSeed = roomState?.layoutSeed ?? null;
     const myOpenCount = myRole === 'creator'
         ? (roomState?.creatorOpenCardsCount ?? totalCardsCount)
         : (roomState?.joinerOpenCardsCount ?? totalCardsCount);
@@ -784,21 +787,32 @@ function GuessWhoContent() {
             </div>
 
             {isPlaying ? (
-                <div className="vs-scoreboard">
-                    <div className={`vs-player-card ${currentTurnRole === 'creator' ? 'vs-player-card--active' : ''}`}>
-                        <div className="vs-player-name">{roomState?.creatorName || 'Player 1'}</div>
-                        <div className="vs-card-count">{roomState?.creatorOpenCardsCount ?? 0} / {roomState?.totalCardsCount ?? 0} cards</div>
-                        {currentTurnRole === 'creator' && <div className="vs-turn-indicator">Active Turn</div>}
+                <>
+                    <div className="vs-scoreboard">
+                        <div className={`vs-player-card ${currentTurnRole === 'creator' ? 'vs-player-card--active' : ''}`}>
+                            <div className="vs-player-name">{roomState?.creatorName || 'Player 1'}</div>
+                            <div className="vs-card-count">{roomState?.creatorOpenCardsCount ?? 0} / {totalCardsCount} cards</div>
+                            {currentTurnRole === 'creator' && <div className="vs-turn-indicator">Active Turn</div>}
+                        </div>
+
+                        <div className="vs-divider">VS</div>
+
+                        <div className={`vs-player-card ${currentTurnRole === 'joiner' ? 'vs-player-card--active' : ''}`}>
+                            <div className="vs-player-name">{roomState?.joinerName || 'Player 2'}</div>
+                            <div className="vs-card-count">{roomState?.joinerOpenCardsCount ?? 0} / {totalCardsCount} cards</div>
+                            {currentTurnRole === 'joiner' && <div className="vs-turn-indicator">Active Turn</div>}
+                        </div>
                     </div>
 
-                    <div className="vs-divider">VS</div>
-
-                    <div className={`vs-player-card ${currentTurnRole === 'joiner' ? 'vs-player-card--active' : ''}`}>
-                        <div className="vs-player-name">{roomState?.joinerName || 'Player 2'}</div>
-                        <div className="vs-card-count">{roomState?.joinerOpenCardsCount ?? 0} / {roomState?.totalCardsCount ?? 0} cards</div>
-                        {currentTurnRole === 'joiner' && <div className="vs-turn-indicator">Active Turn</div>}
+                    <div className="board-meta-banner" aria-label="Active board and shuffle details">
+                        <span><strong>Deck:</strong> {activeCategoryLabel}</span>
+                        <span><strong>Board Size:</strong> {totalCardsCount} shuffled cards</span>
+                        <span><strong>Round:</strong> #{activeRoundNumber}</span>
+                        {activeLayoutSeed !== null && (
+                            <span><strong>Shared Seed:</strong> #{activeLayoutSeed}</span>
+                        )}
                     </div>
-                </div>
+                </>
             ) : (
                 <header className="game-header"><h1 className="game-title">GUESS WHO?</h1></header>
             )}
@@ -952,7 +966,7 @@ function GuessWhoContent() {
             ) : !isPlaying ? (
                 <SecretCardSelector
                     cards={safeCards}
-                    categoryLabel={selectedCategory}
+                    categoryLabel={`${selectedCategory} (${totalCardsCount} shuffled cards)`}
                     selectedCardId={lockedTargetId}
                     isLockedIn={hasSelectedTarget || isSubmitting}
                     opponentName={opponentName}
@@ -995,7 +1009,7 @@ function GuessWhoContent() {
                                         <span className="deck-peek-badge">READ-ONLY PEEK</span>
                                         <h2>{opponentName}&apos;s Deck</h2>
                                         <p>
-                                            <strong>{opponentOpenCount}</strong> open &bull; <strong>{peekEliminatedCount}</strong> eliminated
+                                            <strong>{opponentOpenCount}</strong> open &bull; <strong>{peekEliminatedCount}</strong> eliminated ({totalCardsCount} shuffled cards)
                                         </p>
                                     </div>
                                     <button
