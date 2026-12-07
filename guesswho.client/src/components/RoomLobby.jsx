@@ -25,7 +25,7 @@ const GAME_MODE_OPTIONS = [
     {
         id: 'EveryoneVsEveryone',
         title: 'Everyone vs. Everyone',
-        badge: 'LIVE',
+        badge: null,
         description: 'Pick a secret card, ask targeted yes/no questions, earn +1 per hit, and sweep the table.',
         available: true,
     },
@@ -50,6 +50,7 @@ function RoomLobby({ playerName, onRoomReady }) {
     const [roomCode, setRoomCode] = useState('');
     const [maxPlayers, setMaxPlayers] = useState(2);
     const [gameMode, setGameMode] = useState('EveryoneVsEveryone');
+    const [randomModeFlash, setRandomModeFlash] = useState(false);
     const [error, setError] = useState('');
     const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -86,10 +87,21 @@ function RoomLobby({ playerName, onRoomReady }) {
         }
     };
 
-    const handleCycleCount = () => {
-        const idx = PLAYER_COUNT_OPTIONS.findIndex((o) => o.count === maxPlayers);
-        const next = PLAYER_COUNT_OPTIONS[(idx + 1) % PLAYER_COUNT_OPTIONS.length];
-        setMaxPlayers(next.count);
+    const handleRandomMode = () => {
+        const playableModes = GAME_MODE_OPTIONS.filter((mode) => mode.available);
+        if (playableModes.length === 0) return;
+
+        // Avoid repeating the current mode once 2+ modes are playable
+        const candidates = playableModes.length > 1
+            ? playableModes.filter((mode) => mode.id !== gameMode)
+            : playableModes;
+
+        const picked = candidates[Math.floor(Math.random() * candidates.length)];
+        setGameMode(picked.id);
+
+        // Brief visual pulse so clicking Random Mode always feels responsive
+        setRandomModeFlash(false);
+        window.requestAnimationFrame(() => setRandomModeFlash(true));
     };
 
     if (step === 'configure') {
@@ -118,10 +130,10 @@ function RoomLobby({ playerName, onRoomReady }) {
                         type="button"
                         className="room-setup__cycle-btn"
                         disabled={isSubmitting}
-                        onClick={handleCycleCount}
-                        title="Cycle player count"
+                        onClick={handleRandomMode}
+                        title="Pick a random available game mode"
                     >
-                        🎲 Switch Count
+                        🎲 Random Mode
                     </button>
                 </div>
 
@@ -188,14 +200,17 @@ function RoomLobby({ playerName, onRoomReady }) {
                                     role="radio"
                                     aria-checked={selected}
                                     disabled={isSubmitting || !mode.available}
-                                    className={`room-setup__mode-card ${selected ? 'room-setup__mode-card--active' : ''} ${!mode.available ? 'room-setup__mode-card--disabled' : ''}`}
+                                    onAnimationEnd={() => setRandomModeFlash(false)}
+                                    className={`room-setup__mode-card ${selected ? 'room-setup__mode-card--active' : ''} ${selected && randomModeFlash ? 'room-setup__mode-card--flash' : ''} ${!mode.available ? 'room-setup__mode-card--disabled' : ''}`}
                                     onClick={() => mode.available && setGameMode(mode.id)}
                                 >
                                     <div className="room-setup__mode-header">
                                         <strong>{mode.title}</strong>
-                                        <span className={`room-setup__tag ${mode.available ? 'room-setup__tag--live' : 'room-setup__tag--soon'}`}>
-                                            {mode.badge}
-                                        </span>
+                                        {mode.badge && (
+                                            <span className="room-setup__tag room-setup__tag--soon">
+                                                {mode.badge}
+                                            </span>
+                                        )}
                                     </div>
                                     <p>{mode.description}</p>
                                 </button>
