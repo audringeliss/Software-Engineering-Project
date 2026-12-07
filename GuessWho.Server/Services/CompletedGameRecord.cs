@@ -2,6 +2,16 @@ using GuessWho.Server.Models;
 
 namespace GuessWho.Server.Services;
 
+public sealed record PlayerRoundSnapshot(
+    string PlayerId,
+    string Name,
+    string Role,
+    int SeatIndex,
+    int Score,
+    string? TargetCardId,
+    List<string> FlippedCardIds,
+    List<string> GuessedTargetPlayerIds);
+
 public sealed record CompletedGameRecord(
     int RoundNumber,
     DateTime CompletedAt,
@@ -14,4 +24,7 @@ public sealed record CompletedGameRecord(
     List<Card> Board,
     List<string> CreatorFlippedCardIds,
     List<string> JoinerFlippedCardIds,
-    List<RoomQuestionHistoryResponse> QuestionHistory);
+    List<RoomQuestionHistoryResponse> QuestionHistory,
+    string? WinnerPlayerId = null,
+    string? WinnerName = null,
+    List<PlayerRoundSnapshot>? Players = null);

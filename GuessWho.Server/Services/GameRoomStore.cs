@@ -23,19 +23,34 @@ public sealed class GameRoomStore
     private object GetRoomLock(string code) =>
         _roomLocks.GetOrAdd(code, _ => new object());
 
-    public GameRoom Create(string creatorName)
+    public GameRoom Create(string creatorName, int maxPlayers = GameRoom.MinPlayers, string gameMode = "EveryoneVsEveryone")
     {
+        var desiredSize = Math.Clamp(maxPlayers, GameRoom.MinPlayers, GameRoom.MaxPlayers);
+
         while (true)
         {
             var code = CreateCode();
+            var creatorId = Guid.NewGuid().ToString("N");
             var room = new GameRoom
             {
                 Code = code,
-                CreatorId = Guid.NewGuid().ToString("N"),
-                CreatorName = creatorName.Trim(),
+                GameMode = string.IsNullOrWhiteSpace(gameMode) ? "EveryoneVsEveryone" : gameMode.Trim(),
+                TargetPlayerCount = desiredSize,
+                Status = "WaitingForPlayer",
                 CreatedAt = DateTime.UtcNow,
                 LastActivityAt = DateTime.UtcNow
             };
+
+            room.Players.Add(new RoomPlayerSeat
+            {
+                PlayerId = creatorId,
+                Name = creatorName.Trim(),
+                Role = "creator",
+                SeatIndex = 0,
+                IsHost = true
+            });
+            room.CurrentTurnPlayerId = creatorId;
+            room.SyncLegacySeatFields();
 
             if (_rooms.TryAdd(code, room))
             {
@@ -70,23 +85,67 @@ public sealed class GameRoomStore
         var roomLock = GetRoomLock(room.Code);
         lock (roomLock)
         {
-            if (room.JoinerId is not null)
+            room.SyncLegacySeatFields();
+            if (!string.Equals(room.Status, "WaitingForPlayer", StringComparison.OrdinalIgnoreCase))
             {
                 return null;
             }
 
-            room.JoinerId = Guid.NewGuid().ToString("N");
-            room.JoinerName = playerName.Trim();
-            room.Status = "WaitingForTarget";
+            var capacity = Math.Clamp(room.TargetPlayerCount, GameRoom.MinPlayers, GameRoom.MaxPlayers);
+            if (room.Players.Count >= capacity)
+            {
+                return null;
+            }
+
+            var nextSeatIndex = room.Players.Count;
+            var playerId = Guid.NewGuid().ToString("N");
+            room.Players.Add(new RoomPlayerSeat
+            {
+                PlayerId = playerId,
+                Name = playerName.Trim(),
+                Role = nextSeatIndex == 1 ? "joiner" : $"player{nextSeatIndex + 1}",
+                SeatIndex = nextSeatIndex,
+                IsHost = false
+            });
+
+            room.SyncLegacySeatFields();
+            if (room.Players.Count >= capacity)
+            {
+                room.Status = "WaitingForCategory";
+            }
+
             room.LastActivityAt = DateTime.UtcNow;
             Save(room);
-            return room.JoinerId;
+            return playerId;
         }
     }
 
-    /// <summary>
-    /// Executes a mutation action and persists the room state atomically under a single lock per room.
-    /// </summary>
+    public bool StartMatchEarly(GameRoom room, string requestingPlayerId)
+    {
+        var roomLock = GetRoomLock(room.Code);
+        lock (roomLock)
+        {
+            room.SyncLegacySeatFields();
+            var player = room.GetPlayerById(requestingPlayerId);
+            if (player is null || !player.IsHost)
+            {
+                return false;
+            }
+
+            if (!string.Equals(room.Status, "WaitingForPlayer", StringComparison.OrdinalIgnoreCase) ||
+                room.Players.Count < GameRoom.MinPlayers)
+            {
+                return false;
+            }
+
+            room.TargetPlayerCount = room.Players.Count;
+            room.Status = "WaitingForCategory";
+            room.LastActivityAt = DateTime.UtcNow;
+            Save(room);
+            return true;
+        }
+    }
+
     public T? ExecuteAtomic<T>(string code, Func<GameRoom, T> action)
     {
         var room = Find(code);
@@ -98,7 +157,9 @@ public sealed class GameRoomStore
             room = Find(code);
             if (room == null) return default;
 
+            room.SyncLegacySeatFields();
             var result = action(room);
+            room.SyncLegacySeatFields();
             room.LastActivityAt = DateTime.UtcNow;
             Save(room);
             return result;
@@ -110,6 +171,7 @@ public sealed class GameRoomStore
         var roomLock = GetRoomLock(room.Code);
         lock (roomLock)
         {
+            room.SyncLegacySeatFields();
             using var db = _dbContextFactory.CreateDbContext();
             using var transaction = db.Database.BeginTransaction();
 
@@ -129,32 +191,34 @@ public sealed class GameRoomStore
                 db.GameRooms.Add(roomEntity);
             }
 
-            UpdatePlayer(roomEntity, room.CreatorId, "creator", room.CreatorName);
-            if (room.JoinerId is not null && room.JoinerName is not null)
+            var orderedPlayers = room.GetOrderedPlayers();
+            foreach (var seat in orderedPlayers)
             {
-                UpdatePlayer(roomEntity, room.JoinerId, "joiner", room.JoinerName);
+                UpdatePlayer(roomEntity, seat);
             }
 
-            var playerIds = new HashSet<string> { room.CreatorId };
-            if (room.JoinerId is not null)
-            {
-                playerIds.Add(room.JoinerId);
-            }
-
-            foreach (var stalePlayer in roomEntity.Players.Where(player => !playerIds.Contains(player.PlayerId)).ToList())
+            var activeIds = orderedPlayers.Select(p => p.PlayerId).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            foreach (var stalePlayer in roomEntity.Players.Where(player => !activeIds.Contains(player.PlayerId)).ToList())
             {
                 db.RoomPlayers.Remove(stalePlayer);
             }
 
             var session = roomEntity.GameSession ?? new GameSessionEntity { RoomCode = room.Code };
             roomEntity.GameSession = session;
+            session.GameMode = room.GameMode;
+            session.TargetPlayerCount = room.TargetPlayerCount;
             session.Status = room.Status;
             session.RoundNumber = room.RoundNumber;
             session.RematchCreatorAccepted = room.RematchCreatorAccepted;
             session.RematchJoinerAccepted = room.RematchJoinerAccepted;
+            session.RematchAcceptedPlayerIdsJson = JsonSerializer.Serialize(room.RematchAcceptedPlayerIds);
             session.CompletedGamesJson = JsonSerializer.Serialize(room.CompletedGames);
             session.Category = room.Category;
+            session.BoardSize = room.BoardSize;
+            session.LayoutSeed = room.LayoutSeed;
+            session.BoardCardIdsJson = JsonSerializer.Serialize(room.BoardCardIds);
             session.ProposedCategory = room.ProposedCategory;
+            session.ProposedBoardSize = room.ProposedBoardSize;
             session.ProposedCategoryByRole = room.ProposedCategoryByRole;
             session.BoardJson = JsonSerializer.Serialize(room.Board);
             session.TargetCardId = room.TargetCardId;
@@ -163,15 +227,21 @@ public sealed class GameRoomStore
             session.CreatorFlippedCardIdsJson = JsonSerializer.Serialize(room.CreatorFlippedCardIds);
             session.JoinerFlippedCardIdsJson = JsonSerializer.Serialize(room.JoinerFlippedCardIds);
             session.CurrentTurnRole = room.CurrentTurnRole;
+            session.CurrentTurnPlayerId = room.CurrentTurnPlayerId;
             session.TurnDeadlineAt = room.TurnDeadlineAt;
             session.PendingQuestion = room.PendingQuestion;
             session.PendingQuestionAskedByRole = room.PendingQuestionAskedByRole;
+            session.PendingQuestionAskedByPlayerId = room.PendingQuestionAskedByPlayerId;
+            session.PendingQuestionTargetPlayerId = room.PendingQuestionTargetPlayerId;
             session.LastWrongGuessId = room.LastWrongGuessId;
             session.LastWrongGuessByRole = room.LastWrongGuessByRole;
+            session.LastWrongGuessByPlayerId = room.LastWrongGuessByPlayerId;
+            session.LastWrongGuessTargetPlayerId = room.LastWrongGuessTargetPlayerId;
             session.LastWrongGuessCardId = room.LastWrongGuessCardId;
             session.LastWrongGuessCardName = room.LastWrongGuessCardName;
             session.LastWrongGuessCardImageUrl = room.LastWrongGuessCardImageUrl;
             session.WinnerRole = room.WinnerRole;
+            session.WinnerPlayerId = room.WinnerPlayerId;
             session.LastActivityAt = room.LastActivityAt;
 
             var historyEntities = session.QuestionHistory.OrderBy(history => history.Sequence).ToList();
@@ -185,6 +255,9 @@ public sealed class GameRoomStore
                 history.Question = entry.Question;
                 history.Answer = entry.Answer;
                 history.AskedByRole = entry.AskedByRole;
+                history.AskedByPlayerId = entry.AskedByPlayerId;
+                history.TargetPlayerId = entry.TargetPlayerId;
+                history.TargetPlayerName = entry.TargetPlayerName;
                 if (index >= historyEntities.Count)
                 {
                     session.QuestionHistory.Add(history);
@@ -203,12 +276,7 @@ public sealed class GameRoomStore
 
     public static string? GetRole(GameRoom room, string playerId)
     {
-        if (room.CreatorId == playerId)
-        {
-            return "creator";
-        }
-
-        return room.JoinerId == playerId ? "joiner" : null;
+        return room.GetPlayerById(playerId)?.Role;
     }
 
     private void RestoreRooms()
@@ -226,7 +294,6 @@ public sealed class GameRoomStore
         var cutoffTime = DateTime.UtcNow.AddHours(-2);
         var gameOverCutoff = DateTime.UtcNow.AddMinutes(-15);
 
-        // Perform cleanup filtering in-memory to prevent EF Core translation errors on unmapped properties
         var staleRoomCodes = storedRooms
             .Where(room => room.GameSession != null &&
                 (room.CreatedAt < cutoffTime ||
@@ -245,33 +312,48 @@ public sealed class GameRoomStore
 
         foreach (var storedRoom in activeRooms)
         {
-            var creator = storedRoom.Players.Single(player => player.Role == "creator");
-            var joiner = storedRoom.Players.SingleOrDefault(player => player.Role == "joiner");
             var session = storedRoom.GameSession
                 ?? throw new InvalidOperationException($"Room {storedRoom.Code} has no game session.");
+
+            var restoredBoard = JsonSerializer.Deserialize<List<Card>>(session.BoardJson)
+                ?? throw new InvalidOperationException($"Room {storedRoom.Code} has invalid board data.");
+            var restoredBoardCardIds = string.IsNullOrWhiteSpace(session.BoardCardIdsJson)
+                ? restoredBoard.Select(card => card.Id).ToList()
+                : (JsonSerializer.Deserialize<List<string>>(session.BoardCardIdsJson)
+                    ?? throw new InvalidOperationException($"Room {storedRoom.Code} has invalid board card IDs."));
+
+            var orderedStoredPlayers = storedRoom.Players
+                .OrderBy(p => p.SeatIndex)
+                .ThenBy(p => p.Role == "creator" ? 0 : p.Role == "joiner" ? 1 : 2)
+                .ToList();
 
             var room = new GameRoom
             {
                 Code = storedRoom.Code,
+                GameMode = string.IsNullOrWhiteSpace(session.GameMode) ? "EveryoneVsEveryone" : session.GameMode,
+                TargetPlayerCount = Math.Clamp(
+                    session.TargetPlayerCount <= 0 ? Math.Max(GameRoom.MinPlayers, orderedStoredPlayers.Count) : session.TargetPlayerCount,
+                    GameRoom.MinPlayers,
+                    GameRoom.MaxPlayers),
                 CreatedAt = storedRoom.CreatedAt,
                 LastActivityAt = session.LastActivityAt,
-                CreatorId = creator.PlayerId,
-                CreatorName = creator.Name,
-                JoinerId = joiner?.PlayerId,
-                JoinerName = joiner?.Name,
                 Status = session.Status,
                 RoundNumber = session.RoundNumber,
                 RematchCreatorAccepted = session.RematchCreatorAccepted,
                 RematchJoinerAccepted = session.RematchJoinerAccepted,
                 Category = session.Category,
+                BoardSize = session.BoardSize ?? restoredBoard.Count,
+                LayoutSeed = session.LayoutSeed,
+                BoardCardIds = restoredBoardCardIds,
                 ProposedCategory = session.ProposedCategory,
+                ProposedBoardSize = session.ProposedBoardSize,
                 ProposedCategoryByRole = session.ProposedCategoryByRole,
-                Board = JsonSerializer.Deserialize<List<Card>>(session.BoardJson)
-                    ?? throw new InvalidOperationException($"Room {storedRoom.Code} has invalid board data."),
+                Board = restoredBoard,
                 TargetCardId = session.TargetCardId,
                 CreatorTargetCardId = session.CreatorTargetCardId,
                 JoinerTargetCardId = session.JoinerTargetCardId,
                 CurrentTurnRole = session.CurrentTurnRole,
+                CurrentTurnPlayerId = session.CurrentTurnPlayerId,
                 TurnDeadlineAt = session.TurnDeadlineAt is DateTime storedDeadline
                     ? DateTime.SpecifyKind(storedDeadline, DateTimeKind.Utc)
                     : (session.Status == "Playing"
@@ -279,38 +361,108 @@ public sealed class GameRoomStore
                         : null),
                 PendingQuestion = session.PendingQuestion,
                 PendingQuestionAskedByRole = session.PendingQuestionAskedByRole,
+                PendingQuestionAskedByPlayerId = session.PendingQuestionAskedByPlayerId,
+                PendingQuestionTargetPlayerId = session.PendingQuestionTargetPlayerId,
                 LastWrongGuessId = session.LastWrongGuessId,
                 LastWrongGuessByRole = session.LastWrongGuessByRole,
+                LastWrongGuessByPlayerId = session.LastWrongGuessByPlayerId,
+                LastWrongGuessTargetPlayerId = session.LastWrongGuessTargetPlayerId,
                 LastWrongGuessCardId = session.LastWrongGuessCardId,
                 LastWrongGuessCardName = session.LastWrongGuessCardName,
                 LastWrongGuessCardImageUrl = session.LastWrongGuessCardImageUrl,
-                WinnerRole = session.WinnerRole
+                WinnerRole = session.WinnerRole,
+                WinnerPlayerId = session.WinnerPlayerId
             };
 
-            foreach (var cardId in JsonSerializer.Deserialize<List<string>>(session.CreatorFlippedCardIdsJson)
-                ?? throw new InvalidOperationException($"Room {storedRoom.Code} has invalid creator card state."))
+            for (var i = 0; i < orderedStoredPlayers.Count; i++)
             {
-                room.CreatorFlippedCardIds.Add(cardId);
+                var p = orderedStoredPlayers[i];
+                var seat = new RoomPlayerSeat
+                {
+                    PlayerId = p.PlayerId,
+                    Name = p.Name,
+                    Role = string.IsNullOrWhiteSpace(p.Role) ? (i == 0 ? "creator" : i == 1 ? "joiner" : $"player{i + 1}") : p.Role,
+                    SeatIndex = i,
+                    IsHost = i == 0 || p.IsHost,
+                    TargetCardId = p.TargetCardId ?? (i == 0 ? session.CreatorTargetCardId : i == 1 ? session.JoinerTargetCardId : null),
+                    Score = p.Score
+                };
+
+                var flippedIds = string.IsNullOrWhiteSpace(p.FlippedCardIdsJson)
+                    ? new List<string>()
+                    : (JsonSerializer.Deserialize<List<string>>(p.FlippedCardIdsJson) ?? new List<string>());
+                foreach (var cardId in flippedIds)
+                {
+                    seat.FlippedCardIds.Add(cardId);
+                }
+
+                var guessedIds = string.IsNullOrWhiteSpace(p.GuessedTargetPlayerIdsJson)
+                    ? new List<string>()
+                    : (JsonSerializer.Deserialize<List<string>>(p.GuessedTargetPlayerIdsJson) ?? new List<string>());
+                foreach (var targetPlayerId in guessedIds)
+                {
+                    seat.GuessedTargetPlayerIds.Add(targetPlayerId);
+                }
+
+                room.Players.Add(seat);
             }
 
-            foreach (var cardId in JsonSerializer.Deserialize<List<string>>(session.JoinerFlippedCardIdsJson)
-                ?? throw new InvalidOperationException($"Room {storedRoom.Code} has invalid joiner card state."))
+            var creatorFlips = JsonSerializer.Deserialize<List<string>>(session.CreatorFlippedCardIdsJson)
+                ?? throw new InvalidOperationException($"Room {storedRoom.Code} has invalid creator card state.");
+            foreach (var cardId in creatorFlips)
+            {
+                room.CreatorFlippedCardIds.Add(cardId);
+                if (room.Players.ElementAtOrDefault(0) is { } seat0 && seat0.FlippedCardIds.Count == 0)
+                {
+                    seat0.FlippedCardIds.Add(cardId);
+                }
+            }
+
+            var joinerFlips = JsonSerializer.Deserialize<List<string>>(session.JoinerFlippedCardIdsJson)
+                ?? throw new InvalidOperationException($"Room {storedRoom.Code} has invalid joiner card state.");
+            foreach (var cardId in joinerFlips)
             {
                 room.JoinerFlippedCardIds.Add(cardId);
+                if (room.Players.ElementAtOrDefault(1) is { } seat1 && seat1.FlippedCardIds.Count == 0)
+                {
+                    seat1.FlippedCardIds.Add(cardId);
+                }
             }
+
+            var acceptedIds = string.IsNullOrWhiteSpace(session.RematchAcceptedPlayerIdsJson)
+                ? new List<string>()
+                : (JsonSerializer.Deserialize<List<string>>(session.RematchAcceptedPlayerIdsJson) ?? new List<string>());
+            foreach (var acceptedId in acceptedIds)
+            {
+                room.RematchAcceptedPlayerIds.Add(acceptedId);
+            }
+
+            if (session.RematchCreatorAccepted && room.Players.ElementAtOrDefault(0) is { } hostSeat)
+            {
+                room.RematchAcceptedPlayerIds.Add(hostSeat.PlayerId);
+            }
+            if (session.RematchJoinerAccepted && room.Players.ElementAtOrDefault(1) is { } secondSeat)
+            {
+                room.RematchAcceptedPlayerIds.Add(secondSeat.PlayerId);
+            }
+
+            room.SyncLegacySeatFields();
 
             foreach (var history in session.QuestionHistory.OrderBy(history => history.Sequence))
             {
                 room.QuestionHistory.Add(new RoomQuestionHistoryResponse(
-                    history.Question,
-                    history.Answer,
-                    history.AskedByRole));
+                    Question: history.Question,
+                    Answer: history.Answer,
+                    AskedByRole: history.AskedByRole,
+                    AskedByPlayerId: history.AskedByPlayerId,
+                    TargetPlayerId: history.TargetPlayerId,
+                    TargetPlayerName: history.TargetPlayerName));
             }
 
             foreach (var completedGame in JsonSerializer.Deserialize<List<CompletedGameRecord>>(session.CompletedGamesJson)
                     ?? throw new InvalidOperationException($"Room {storedRoom.Code} has invalid completed game data."))
             {
-                    room.CompletedGames.Add(completedGame);
+                room.CompletedGames.Add(completedGame);
             }
 
             _rooms.AddOrUpdate(room.Code, room, (_, _) =>
@@ -318,23 +470,27 @@ public sealed class GameRoomStore
         }
     }
 
-    private static void UpdatePlayer(GameRoomEntity room, string playerId, string role, string name)
+    private static void UpdatePlayer(GameRoomEntity roomEntity, RoomPlayerSeat seat)
     {
-        var player = room.Players.SingleOrDefault(existing => existing.PlayerId == playerId);
+        var player = roomEntity.Players.SingleOrDefault(existing => existing.PlayerId == seat.PlayerId);
         if (player is null)
         {
-            room.Players.Add(new RoomPlayerEntity
+            player = new RoomPlayerEntity
             {
-                PlayerId = playerId,
-                RoomCode = room.Code,
-                Role = role,
-                Name = name
-            });
-            return;
+                PlayerId = seat.PlayerId,
+                RoomCode = roomEntity.Code
+            };
+            roomEntity.Players.Add(player);
         }
 
-        player.Role = role;
-        player.Name = name;
+        player.Role = seat.Role;
+        player.Name = seat.Name;
+        player.SeatIndex = seat.SeatIndex;
+        player.IsHost = seat.IsHost;
+        player.TargetCardId = seat.TargetCardId;
+        player.Score = seat.Score;
+        player.FlippedCardIdsJson = JsonSerializer.Serialize(seat.FlippedCardIds);
+        player.GuessedTargetPlayerIdsJson = JsonSerializer.Serialize(seat.GuessedTargetPlayerIds);
     }
 
     private static string CreateCode()

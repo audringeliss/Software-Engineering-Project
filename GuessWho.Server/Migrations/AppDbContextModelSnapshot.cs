@@ -36,9 +36,16 @@ namespace GuessWho.Server.Migrations
                     b.Property<string>("RoomCode")
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("BoardCardIdsJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("BoardJson")
                         .IsRequired()
                         .HasColumnType("TEXT");
+
+                    b.Property<int?>("BoardSize")
+                        .HasColumnType("INTEGER");
 
                     b.Property<string>("Category")
                         .HasColumnType("TEXT");
@@ -56,15 +63,27 @@ namespace GuessWho.Server.Migrations
                     b.Property<string>("CreatorTargetCardId")
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("CurrentTurnPlayerId")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("CurrentTurnRole")
                         .IsRequired()
                         .HasColumnType("TEXT");
+
+                    b.Property<string>("GameMode")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT")
+                        .HasDefaultValue("EveryoneVsEveryone");
 
                     b.Property<string>("JoinerFlippedCardIdsJson")
                         .IsRequired()
                         .HasColumnType("TEXT");
 
                     b.Property<string>("JoinerTargetCardId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("LastWrongGuessByPlayerId")
                         .HasColumnType("TEXT");
 
                     b.Property<string>("LastWrongGuessByRole")
@@ -82,17 +101,38 @@ namespace GuessWho.Server.Migrations
                     b.Property<string>("LastWrongGuessId")
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("LastWrongGuessTargetPlayerId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int?>("LayoutSeed")
+                        .HasColumnType("INTEGER");
+
                     b.Property<string>("PendingQuestion")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("PendingQuestionAskedByPlayerId")
                         .HasColumnType("TEXT");
 
                     b.Property<string>("PendingQuestionAskedByRole")
                         .HasColumnType("TEXT");
+
+                    b.Property<string>("PendingQuestionTargetPlayerId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int?>("ProposedBoardSize")
+                        .HasColumnType("INTEGER");
 
                     b.Property<string>("ProposedCategory")
                         .HasColumnType("TEXT");
 
                     b.Property<string>("ProposedCategoryByRole")
                         .HasColumnType("TEXT");
+
+                    b.Property<string>("RematchAcceptedPlayerIdsJson")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT")
+                        .HasDefaultValue("[]");
 
                     b.Property<bool>("RematchCreatorAccepted")
                         .ValueGeneratedOnAdd()
@@ -116,7 +156,15 @@ namespace GuessWho.Server.Migrations
                     b.Property<string>("TargetCardId")
                         .HasColumnType("TEXT");
 
+                    b.Property<int>("TargetPlayerCount")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue(2);
+
                     b.Property<DateTime?>("TurnDeadlineAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("WinnerPlayerId")
                         .HasColumnType("TEXT");
 
                     b.Property<string>("WinnerRole")
@@ -137,6 +185,9 @@ namespace GuessWho.Server.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("AskedByPlayerId")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("AskedByRole")
                         .IsRequired()
                         .HasColumnType("TEXT");
@@ -152,6 +203,12 @@ namespace GuessWho.Server.Migrations
                     b.Property<int>("Sequence")
                         .HasColumnType("INTEGER");
 
+                    b.Property<string>("TargetPlayerId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("TargetPlayerName")
+                        .HasColumnType("TEXT");
+
                     b.HasKey("Id");
 
                     b.HasIndex("RoomCode", "Sequence")
@@ -165,6 +222,21 @@ namespace GuessWho.Server.Migrations
                     b.Property<string>("PlayerId")
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("FlippedCardIdsJson")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT")
+                        .HasDefaultValue("[]");
+
+                    b.Property<string>("GuessedTargetPlayerIdsJson")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT")
+                        .HasDefaultValue("[]");
+
+                    b.Property<bool>("IsHost")
+                        .HasColumnType("INTEGER");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasColumnType("TEXT");
@@ -177,9 +249,20 @@ namespace GuessWho.Server.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<int>("Score")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("SeatIndex")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("TargetCardId")
+                        .HasColumnType("TEXT");
+
                     b.HasKey("PlayerId");
 
-                    b.HasIndex("RoomCode", "Role")
+                    b.HasIndex("RoomCode", "Role");
+
+                    b.HasIndex("RoomCode", "SeatIndex")
                         .IsUnique();
 
                     b.ToTable("RoomPlayers");

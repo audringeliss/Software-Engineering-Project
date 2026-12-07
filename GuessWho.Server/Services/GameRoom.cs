@@ -2,55 +2,236 @@ using GuessWho.Server.Models;
 
 namespace GuessWho.Server.Services;
 
+public sealed class RoomPlayerSeat
+{
+    public string PlayerId { get; init; } = string.Empty;
+    public string Name { get; set; } = string.Empty;
+    public string Role { get; set; } = string.Empty;
+    public int SeatIndex { get; set; }
+    public bool IsHost { get; set; }
+    public string? TargetCardId { get; set; }
+    public int Score { get; set; }
+    public HashSet<string> FlippedCardIds { get; } = new(StringComparer.OrdinalIgnoreCase);
+    public HashSet<string> GuessedTargetPlayerIds { get; } = new(StringComparer.OrdinalIgnoreCase);
+}
+
 public sealed class GameRoom
 {
     public const int TurnDurationSeconds = 60;
+    public const int MinPlayers = 2;
+    public const int MaxPlayers = 4;
 
     public string Code { get; init; } = string.Empty;
     public DateTime CreatedAt { get; init; } = DateTime.UtcNow;
     public DateTime LastActivityAt { get; set; } = DateTime.UtcNow;
-    public string CreatorId { get; init; } = string.Empty;
-    public string CreatorName { get; init; } = string.Empty;
-    public string? JoinerId { get; set; }
-    public string? JoinerName { get; set; }
+    public string GameMode { get; set; } = "EveryoneVsEveryone";
+    public int TargetPlayerCount { get; set; } = MinPlayers;
+
+    public List<RoomPlayerSeat> Players { get; } = new();
+
+    public string CreatorId => Players.FirstOrDefault(p => p.SeatIndex == 0)?.PlayerId
+        ?? Players.FirstOrDefault()?.PlayerId
+        ?? string.Empty;
+
+    public string CreatorName => Players.FirstOrDefault(p => p.SeatIndex == 0)?.Name
+        ?? Players.FirstOrDefault()?.Name
+        ?? string.Empty;
+
+    public string? JoinerId => Players.FirstOrDefault(p => p.SeatIndex == 1)?.PlayerId;
+    public string? JoinerName => Players.FirstOrDefault(p => p.SeatIndex == 1)?.Name;
+
     public string Status { get; set; } = "WaitingForPlayer";
     public int RoundNumber { get; set; } = 1;
     public string? Category { get; set; }
+    public int? LayoutSeed { get; set; }
+    public int? BoardSize { get; set; }
+    public List<string> BoardCardIds { get; set; } = new();
     public bool RematchCreatorAccepted { get; set; }
     public bool RematchJoinerAccepted { get; set; }
+    public HashSet<string> RematchAcceptedPlayerIds { get; } = new(StringComparer.OrdinalIgnoreCase);
 
-    // Category proposal states
     public string? ProposedCategory { get; set; }
+    public int? ProposedBoardSize { get; set; }
     public string? ProposedCategoryByRole { get; set; }
+    public string? ProposedCategoryByPlayerId { get; set; }
+    public HashSet<string> CategoryAcceptedPlayerIds { get; } = new(StringComparer.OrdinalIgnoreCase);
 
     public List<Card> Board { get; set; } = new();
 
-    // Secret targets
     public string? TargetCardId { get; set; }
     public string? CreatorTargetCardId { get; set; }
     public string? JoinerTargetCardId { get; set; }
 
-    // Independent board states (flipped card IDs per role)
     public HashSet<string> CreatorFlippedCardIds { get; } = new(StringComparer.OrdinalIgnoreCase);
     public HashSet<string> JoinerFlippedCardIds { get; } = new(StringComparer.OrdinalIgnoreCase);
 
-    // Turn tracking and Q&A routing
     public string CurrentTurnRole { get; set; } = "creator";
+    public string? CurrentTurnPlayerId { get; set; }
     public DateTime? TurnDeadlineAt { get; set; }
     public string? PendingQuestion { get; set; }
     public string? PendingQuestionAskedByRole { get; set; }
+    public string? PendingQuestionAskedByPlayerId { get; set; }
+    public string? PendingQuestionTargetPlayerId { get; set; }
 
     public string? LastWrongGuessId { get; set; }
     public string? LastWrongGuessByRole { get; set; }
+    public string? LastWrongGuessByPlayerId { get; set; }
+    public string? LastWrongGuessTargetPlayerId { get; set; }
     public string? LastWrongGuessCardId { get; set; }
     public string? LastWrongGuessCardName { get; set; }
     public string? LastWrongGuessCardImageUrl { get; set; }
 
     public List<RoomQuestionHistoryResponse> QuestionHistory { get; } = new();
+    public List<RoomChatMessage> ChatMessages { get; } = new();
     public List<CompletedGameRecord> CompletedGames { get; } = new();
 
-    // Game Over / Winner tracking for the guessing mechanic
     public string? WinnerRole { get; set; }
+    public string? WinnerPlayerId { get; set; }
+
+    public IReadOnlyList<RoomPlayerSeat> GetOrderedPlayers() =>
+        Players.OrderBy(p => p.SeatIndex).ToList();
+
+    public RoomPlayerSeat? GetPlayerById(string? playerId) =>
+        string.IsNullOrWhiteSpace(playerId)
+            ? null
+            : Players.FirstOrDefault(p => string.Equals(p.PlayerId, playerId, StringComparison.OrdinalIgnoreCase));
+
+    public RoomPlayerSeat? GetPlayerByRole(string? role) =>
+        string.IsNullOrWhiteSpace(role)
+            ? null
+            : Players.FirstOrDefault(p => string.Equals(p.Role, role, StringComparison.OrdinalIgnoreCase));
+
+    public string GetNextTurnPlayerId(string? currentPlayerId)
+    {
+        var ordered = GetOrderedPlayers();
+        if (ordered.Count == 0)
+        {
+            return string.Empty;
+        }
+
+        var idx = -1;
+        if (!string.IsNullOrWhiteSpace(currentPlayerId))
+        {
+            for (var i = 0; i < ordered.Count; i++)
+            {
+                if (string.Equals(ordered[i].PlayerId, currentPlayerId, StringComparison.OrdinalIgnoreCase))
+                {
+                    idx = i;
+                    break;
+                }
+            }
+        }
+
+        var nextIndex = idx < 0 ? 0 : (idx + 1) % ordered.Count;
+        return ordered[nextIndex].PlayerId;
+    }
+
+    public void SetCurrentTurnPlayer(string playerId)
+    {
+        var player = GetPlayerById(playerId) ?? GetOrderedPlayers().FirstOrDefault();
+        CurrentTurnPlayerId = player?.PlayerId;
+        CurrentTurnRole = player?.Role ?? "creator";
+    }
+
+    public void SyncLegacySeatFields()
+    {
+        var ordered = GetOrderedPlayers();
+        for (var i = 0; i < ordered.Count; i++)
+        {
+            ordered[i].SeatIndex = i;
+            ordered[i].IsHost = i == 0;
+            ordered[i].Role = i == 0 ? "creator" : i == 1 ? "joiner" : $"player{i + 1}";
+        }
+
+        var seat0 = ordered.ElementAtOrDefault(0);
+        var seat1 = ordered.ElementAtOrDefault(1);
+
+        CreatorTargetCardId = seat0?.TargetCardId ?? CreatorTargetCardId;
+        JoinerTargetCardId = seat1?.TargetCardId ?? JoinerTargetCardId;
+
+        if (seat0 != null && !string.IsNullOrWhiteSpace(CreatorTargetCardId) && string.IsNullOrWhiteSpace(seat0.TargetCardId))
+        {
+            seat0.TargetCardId = CreatorTargetCardId;
+        }
+        if (seat1 != null && !string.IsNullOrWhiteSpace(JoinerTargetCardId) && string.IsNullOrWhiteSpace(seat1.TargetCardId))
+        {
+            seat1.TargetCardId = JoinerTargetCardId;
+        }
+
+        if (seat0 != null)
+        {
+            if (seat0.FlippedCardIds.Count == 0 && CreatorFlippedCardIds.Count > 0)
+            {
+                foreach (var id in CreatorFlippedCardIds) seat0.FlippedCardIds.Add(id);
+            }
+            else if (seat0.FlippedCardIds.Count > 0 || CreatorFlippedCardIds.Count > 0)
+            {
+                CreatorFlippedCardIds.Clear();
+                foreach (var id in seat0.FlippedCardIds) CreatorFlippedCardIds.Add(id);
+            }
+        }
+
+        if (seat1 != null)
+        {
+            if (seat1.FlippedCardIds.Count == 0 && JoinerFlippedCardIds.Count > 0)
+            {
+                foreach (var id in JoinerFlippedCardIds) seat1.FlippedCardIds.Add(id);
+            }
+            else if (seat1.FlippedCardIds.Count > 0 || JoinerFlippedCardIds.Count > 0)
+            {
+                JoinerFlippedCardIds.Clear();
+                foreach (var id in seat1.FlippedCardIds) JoinerFlippedCardIds.Add(id);
+            }
+        }
+
+        if (string.IsNullOrWhiteSpace(CurrentTurnPlayerId) && ordered.Count > 0)
+        {
+            var byRole = GetPlayerByRole(CurrentTurnRole);
+            CurrentTurnPlayerId = byRole?.PlayerId ?? ordered[0].PlayerId;
+        }
+
+        if (!string.IsNullOrWhiteSpace(CurrentTurnPlayerId))
+        {
+            var turnPlayer = GetPlayerById(CurrentTurnPlayerId);
+            if (turnPlayer != null)
+            {
+                CurrentTurnRole = turnPlayer.Role;
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(WinnerPlayerId) && string.IsNullOrWhiteSpace(WinnerRole))
+        {
+            WinnerRole = GetPlayerById(WinnerPlayerId)?.Role;
+        }
+        else if (!string.IsNullOrWhiteSpace(WinnerRole) && string.IsNullOrWhiteSpace(WinnerPlayerId))
+        {
+            WinnerPlayerId = GetPlayerByRole(WinnerRole)?.PlayerId;
+        }
+
+        if (string.IsNullOrWhiteSpace(ProposedCategoryByPlayerId) && !string.IsNullOrWhiteSpace(ProposedCategoryByRole))
+        {
+            ProposedCategoryByPlayerId = GetPlayerByRole(ProposedCategoryByRole)?.PlayerId;
+        }
+        if (!string.IsNullOrWhiteSpace(ProposedCategoryByPlayerId) && CategoryAcceptedPlayerIds.Count == 0)
+        {
+            CategoryAcceptedPlayerIds.Add(ProposedCategoryByPlayerId);
+        }
+
+        RematchCreatorAccepted = seat0 != null && RematchAcceptedPlayerIds.Contains(seat0.PlayerId);
+        RematchJoinerAccepted = seat1 != null && RematchAcceptedPlayerIds.Contains(seat1.PlayerId);
+    }
+
+    public bool AllPlayersAcceptedCategory()
+    {
+        var ordered = GetOrderedPlayers();
+        return ordered.Count >= MinPlayers && ordered.All(p => CategoryAcceptedPlayerIds.Contains(p.PlayerId));
+    }
+
+    public bool AllPlayersSelectedTargets()
+    {
+        var ordered = GetOrderedPlayers();
+        return ordered.Count >= MinPlayers && ordered.All(p => !string.IsNullOrWhiteSpace(p.TargetCardId));
+    }
 
     public TimedOutTurn? AdvanceExpiredTurn(DateTime now)
     {
@@ -59,41 +240,61 @@ public sealed class GameRoom
             return null;
         }
 
-        var timedOutRole = PendingQuestion is null
-            ? CurrentTurnRole
-            : PendingQuestionAskedByRole == "creator" ? "joiner" : "creator";
-        CurrentTurnRole = CurrentTurnRole == "creator" ? "joiner" : "creator";
+        SyncLegacySeatFields();
+        var ordered = GetOrderedPlayers();
+        if (ordered.Count == 0)
+        {
+            return null;
+        }
+
+        var timedOutPlayer = PendingQuestion is null
+            ? GetPlayerById(CurrentTurnPlayerId) ?? GetPlayerByRole(CurrentTurnRole) ?? ordered[0]
+            : GetPlayerById(PendingQuestionTargetPlayerId)
+              ?? ordered.FirstOrDefault(p => !string.Equals(p.PlayerId, PendingQuestionAskedByPlayerId ?? GetPlayerByRole(PendingQuestionAskedByRole)?.PlayerId, StringComparison.OrdinalIgnoreCase))
+              ?? ordered[0];
+
+        var nextPlayerId = GetNextTurnPlayerId(CurrentTurnPlayerId ?? GetPlayerByRole(CurrentTurnRole)?.PlayerId);
+        SetCurrentTurnPlayer(nextPlayerId);
+
         PendingQuestion = null;
         PendingQuestionAskedByRole = null;
+        PendingQuestionAskedByPlayerId = null;
+        PendingQuestionTargetPlayerId = null;
         LastWrongGuessId = null;
         LastWrongGuessByRole = null;
+        LastWrongGuessByPlayerId = null;
+        LastWrongGuessTargetPlayerId = null;
         LastWrongGuessCardId = null;
         LastWrongGuessCardName = null;
         LastWrongGuessCardImageUrl = null;
         TurnDeadlineAt = now.AddSeconds(TurnDurationSeconds);
 
-        return new TimedOutTurn(timedOutRole, CurrentTurnRole, TurnDeadlineAt.Value);
+        return new TimedOutTurn(timedOutPlayer.Role, CurrentTurnRole, TurnDeadlineAt.Value);
     }
 
-    public void RequestRematch(string role)
+    public void RequestRematch(string roleOrPlayerId)
     {
-        if (role == "creator")
+        SyncLegacySeatFields();
+        var player = GetPlayerById(roleOrPlayerId) ?? GetPlayerByRole(roleOrPlayerId);
+        if (player is null)
         {
-            RematchCreatorAccepted = true;
-        }
-        else if (role == "joiner")
-        {
-            RematchJoinerAccepted = true;
-        }
-        else
-        {
-            throw new ArgumentOutOfRangeException(nameof(role));
+            throw new ArgumentOutOfRangeException(nameof(roleOrPlayerId));
         }
 
-        if (!RematchCreatorAccepted || !RematchJoinerAccepted)
+        RematchAcceptedPlayerIds.Add(player.PlayerId);
+        SyncLegacySeatFields();
+
+        var ordered = GetOrderedPlayers();
+        if (ordered.Count == 0 || !ordered.All(p => RematchAcceptedPlayerIds.Contains(p.PlayerId)))
         {
             return;
         }
+
+        var seat0 = ordered.ElementAtOrDefault(0);
+        var seat1 = ordered.ElementAtOrDefault(1);
+        var winnerSeat = ordered.FirstOrDefault(p =>
+            (!string.IsNullOrWhiteSpace(WinnerPlayerId) && string.Equals(p.PlayerId, WinnerPlayerId, StringComparison.OrdinalIgnoreCase)) ||
+            (!string.IsNullOrWhiteSpace(WinnerRole) && string.Equals(p.Role, WinnerRole, StringComparison.OrdinalIgnoreCase)));
 
         CompletedGames.Add(new CompletedGameRecord(
             RoundNumber,
@@ -102,8 +303,8 @@ public sealed class GameRoom
             WinnerRole ?? throw new InvalidOperationException("A completed game must have a winner."),
             CreatorName,
             JoinerName,
-            CreatorTargetCardId,
-            JoinerTargetCardId,
+            seat0?.TargetCardId ?? CreatorTargetCardId,
+            seat1?.TargetCardId ?? JoinerTargetCardId,
             Board.Select(card => new Card
             {
                 Id = card.Id,
@@ -114,33 +315,64 @@ public sealed class GameRoom
                 IsFlipped = card.IsFlipped,
                 Position = card.Position
             }).ToList(),
-            CreatorFlippedCardIds.ToList(),
-            JoinerFlippedCardIds.ToList(),
-            QuestionHistory.ToList()));
+            (seat0?.FlippedCardIds ?? CreatorFlippedCardIds).ToList(),
+            (seat1?.FlippedCardIds ?? JoinerFlippedCardIds).ToList(),
+            QuestionHistory.ToList(),
+            WinnerPlayerId: winnerSeat?.PlayerId ?? WinnerPlayerId,
+            WinnerName: winnerSeat?.Name,
+            Players: ordered.Select(p => new PlayerRoundSnapshot(
+                p.PlayerId,
+                p.Name,
+                p.Role,
+                p.SeatIndex,
+                p.Score,
+                p.TargetCardId,
+                p.FlippedCardIds.ToList(),
+                p.GuessedTargetPlayerIds.ToList()
+            )).ToList()));
 
         RoundNumber++;
         Status = "WaitingForCategory";
         Category = null;
+        LayoutSeed = null;
+        BoardSize = null;
+        BoardCardIds.Clear();
         ProposedCategory = null;
+        ProposedBoardSize = null;
         ProposedCategoryByRole = null;
+        ProposedCategoryByPlayerId = null;
+        CategoryAcceptedPlayerIds.Clear();
         Board = new List<Card>();
         TargetCardId = null;
         CreatorTargetCardId = null;
         JoinerTargetCardId = null;
         CreatorFlippedCardIds.Clear();
         JoinerFlippedCardIds.Clear();
-        CurrentTurnRole = "creator";
+        foreach (var p in ordered)
+        {
+            p.TargetCardId = null;
+            p.Score = 0;
+            p.FlippedCardIds.Clear();
+            p.GuessedTargetPlayerIds.Clear();
+        }
         TurnDeadlineAt = null;
         PendingQuestion = null;
         PendingQuestionAskedByRole = null;
+        PendingQuestionAskedByPlayerId = null;
+        PendingQuestionTargetPlayerId = null;
         LastWrongGuessId = null;
         LastWrongGuessByRole = null;
+        LastWrongGuessByPlayerId = null;
+        LastWrongGuessTargetPlayerId = null;
         LastWrongGuessCardId = null;
         LastWrongGuessCardName = null;
         LastWrongGuessCardImageUrl = null;
         QuestionHistory.Clear();
         WinnerRole = null;
+        WinnerPlayerId = null;
         RematchCreatorAccepted = false;
         RematchJoinerAccepted = false;
+        RematchAcceptedPlayerIds.Clear();
+        SetCurrentTurnPlayer(ordered[0].PlayerId);
     }
 }

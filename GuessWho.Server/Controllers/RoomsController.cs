@@ -1,5 +1,4 @@
 using Microsoft.AspNetCore.Mvc;
-using System.Text.Json.Serialization;
 using GuessWho.Server.Models;
 using GuessWho.Server.Services;
 using GuessWho.Server.Exceptions;
@@ -10,6 +9,10 @@ namespace GuessWho.Server.Controllers;
 [Route("api/rooms")]
 public class RoomsController : ControllerBase
 {
+    private const int SamplingThreshold = 25;
+    private const int DefaultSampledBoardSize = 25;
+    private const int MinSampledBoardSize = 5;
+
     private readonly GameRoomStore _roomStore;
     private readonly CardDataLoader _cardLoader;
     private readonly RoomActionExecutor<GameRoom> _executor;
@@ -35,7 +38,7 @@ public class RoomsController : ControllerBase
             return BadRequest("Player name is required.");
         }
 
-        var room = _roomStore.Create(request.PlayerName);
+        var room = _roomStore.Create(request.PlayerName, request.MaxPlayers, request.GameMode);
         var role = GameRoomStore.GetRole(room, room.CreatorId);
 
         return Ok(new RoomMembershipResponse(room.Code, room.CreatorId, role ?? string.Empty));
@@ -54,22 +57,17 @@ public class RoomsController : ControllerBase
             throw new RoomNotFoundException(string.Empty);
         }
 
-        // 1. Verify the room exists first to throw RoomNotFoundException (404) if missing
         _ = _roomStore.Find(targetCode)
             ?? throw new RoomNotFoundException(targetCode);
 
         string? joinerId = null;
 
-        // 2. Execute atomically so the join state is persisted to SQLite via EF Core
         var room = _roomStore.ExecuteAtomic(targetCode, baseRoom =>
         {
-            if (baseRoom == null) return null;
             joinerId = _roomStore.Join(baseRoom, request.PlayerName);
-            if (joinerId == null) return null;
-            return baseRoom;
+            return joinerId == null ? null : baseRoom;
         });
 
-        // 3. If joinerId is null, the room was full -> throw RoomFullException (400)
         if (room == null || joinerId == null)
         {
             throw new RoomFullException(targetCode);
@@ -77,6 +75,27 @@ public class RoomsController : ControllerBase
 
         var role = GameRoomStore.GetRole(room, joinerId);
         return Ok(new RoomMembershipResponse(targetCode, joinerId, role ?? string.Empty));
+    }
+
+    [HttpPost("{code}/start")]
+    public async Task<IActionResult> StartRoomMatch(string code, [FromBody] StartRoomRequest request)
+    {
+        var result = _executor.ExecuteForPlayer<object>(
+            code,
+            request.PlayerId,
+            (room, role) =>
+            {
+                if (!_roomStore.StartMatchEarly(room, request.PlayerId))
+                {
+                    return null;
+                }
+
+                return BuildRoomStateResponse(room, role, request.PlayerId);
+            },
+            errorMessage: "Only the room host can start once at least 2 players have joined.",
+            returnBadRequestOnNull: true);
+
+        return await BroadcastTurnStateAfterAsync(code, result);
     }
 
     [HttpGet("{code}/state")]
@@ -94,19 +113,104 @@ public class RoomsController : ControllerBase
             return Unauthorized("Invalid player.");
         }
 
-        return Ok(BuildRoomStateResponse(room, role));
+        return Ok(BuildRoomStateResponse(room, role, playerId));
     }
 
-    [HttpPost("{code}/category/propose")]
-    public IActionResult ProposeCategory(string code, [FromBody] ProposeCategoryRequest request) =>
-        _executor.ExecuteForPlayer<object>(code, request.PlayerId, (room, role) =>
+    [HttpGet("{code}/chat")]
+    public IActionResult GetRoomChat(string code, [FromQuery] string playerId)
+    {
+        var room = _roomStore.Find(code);
+        if (room == null)
         {
-            room.ProposedCategory = request.Category;
-            room.ProposedCategoryByRole = role;
+            return NotFound("Room not found.");
+        }
+
+        var role = GameRoomStore.GetRole(room, playerId);
+        if (role == null)
+        {
+            return Unauthorized("Invalid player.");
+        }
+
+        lock (room.ChatMessages)
+        {
+            return Ok(room.ChatMessages.TakeLast(100).ToList());
+        }
+    }
+
+    [HttpPost("{code}/chat")]
+    public IActionResult PostRoomChat(string code, [FromBody] SendRoomChatRequest request) =>
+        _executor.ExecuteForPlayer<object>(
+            code,
+            request.PlayerId,
+            (room, role) =>
+            {
+                var text = request.Text?.Trim();
+                if (string.IsNullOrWhiteSpace(text))
+                {
+                    return null;
+                }
+
+                var sender = room.GetPlayerById(request.PlayerId) ?? room.GetPlayerByRole(role);
+                string senderName = !string.IsNullOrWhiteSpace(sender?.Name)
+                    ? sender!.Name
+                    : (role == "creator"
+                        ? (string.IsNullOrWhiteSpace(room.CreatorName) ? "Player 1" : room.CreatorName)
+                        : (string.IsNullOrWhiteSpace(room.JoinerName) ? "Player 2" : room.JoinerName));
+
+                var message = new RoomChatMessage(
+                    Id: Guid.NewGuid().ToString("N"),
+                    SenderName: senderName,
+                    SenderRole: role,
+                    Text: text.Length > 300 ? text[..300] : text,
+                    CreatedAt: DateTime.UtcNow);
+
+                lock (room.ChatMessages)
+                {
+                    room.ChatMessages.Add(message);
+                }
+
+                return message;
+            },
+            errorMessage: "Message cannot be empty.",
+            returnBadRequestOnNull: true);
+
+    [HttpPost("{code}/category/propose")]
+    public async Task<IActionResult> ProposeCategory(string code, [FromBody] ProposeCategoryRequest request)
+    {
+        var result = _executor.ExecuteForPlayer<object>(code, request.PlayerId, (room, role) =>
+        {
+            if (string.IsNullOrWhiteSpace(request.Category))
+            {
+                return null;
+            }
+
+            if ((room.Status != "WaitingForCategory" && room.Status != "CategoryProposed") ||
+                !string.IsNullOrWhiteSpace(room.Category) ||
+                room.Board.Count > 0)
+            {
+                return null;
+            }
+
+            room.SyncLegacySeatFields();
+            var proposer = room.GetPlayerById(request.PlayerId) ?? room.GetPlayerByRole(role);
+            var proposerId = proposer?.PlayerId ?? request.PlayerId;
+
+            room.ProposedCategory = request.Category.Trim();
+            room.ProposedBoardSize = NormalizeProposedBoardSize(request.BoardSize);
+            room.ProposedCategoryByRole = proposer?.Role ?? role;
+            room.ProposedCategoryByPlayerId = proposerId;
+            room.CategoryAcceptedPlayerIds.Clear();
+            if (!string.IsNullOrWhiteSpace(proposerId))
+            {
+                room.CategoryAcceptedPlayerIds.Add(proposerId);
+            }
             room.Status = "CategoryProposed";
 
-            return BuildRoomStateResponse(room, role);
-        });
+            return BuildRoomStateResponse(room, role, request.PlayerId);
+        }, errorMessage: "Category cannot be proposed after a category is locked or outside category selection.", returnBadRequestOnNull: true);
+
+        return await BroadcastTurnStateAfterAsync(code, result);
+    }
 
     [HttpPost("{code}/category/respond")]
     public async Task<IActionResult> RespondCategory(string code, [FromBody] RespondCategoryRequest request)
@@ -115,7 +219,10 @@ public class RoomsController : ControllerBase
         if (request.Accept)
         {
             var tempRoom = _roomStore.Find(code);
-            if (tempRoom?.ProposedCategory != null)
+            if (tempRoom?.Status == "CategoryProposed" &&
+                string.IsNullOrWhiteSpace(tempRoom.Category) &&
+                tempRoom.Board.Count == 0 &&
+                !string.IsNullOrWhiteSpace(tempRoom.ProposedCategory))
             {
                 var rawCards = await _cardLoader.GetCategoryCardsAsync(tempRoom.ProposedCategory);
                 categoryCards = rawCards.Select(c => new Card
@@ -129,23 +236,85 @@ public class RoomsController : ControllerBase
             }
         }
 
-        return _executor.ExecuteForPlayer<object>(code, request.PlayerId, (room, role) =>
+        var result = _executor.ExecuteForPlayer<object>(code, request.PlayerId, (room, role) =>
         {
-            if (request.Accept && room.ProposedCategory != null && categoryCards != null)
+            room.SyncLegacySeatFields();
+
+            if (room.Status != "CategoryProposed" ||
+                !string.IsNullOrWhiteSpace(room.Category) ||
+                room.Board.Count > 0 ||
+                string.IsNullOrWhiteSpace(room.ProposedCategory))
             {
-                room.Category = room.ProposedCategory;
-                room.Status = "SelectingTarget";
-                room.Board = categoryCards;
-            }
-            else
-            {
-                room.ProposedCategory = null;
-                room.ProposedCategoryByRole = null;
-                room.Status = "WaitingForCategory";
+                return BuildRoomStateResponse(room, role, request.PlayerId);
             }
 
-            return BuildRoomStateResponse(room, role);
+            var responder = room.GetPlayerById(request.PlayerId) ?? room.GetPlayerByRole(role);
+            if (responder is null)
+            {
+                return BuildRoomStateResponse(room, role, request.PlayerId);
+            }
+
+            if (!request.Accept)
+            {
+                room.ProposedCategory = null;
+                room.ProposedBoardSize = null;
+                room.ProposedCategoryByRole = null;
+                room.ProposedCategoryByPlayerId = null;
+                room.CategoryAcceptedPlayerIds.Clear();
+                room.Status = "WaitingForCategory";
+                return BuildRoomStateResponse(room, role, request.PlayerId);
+            }
+
+            room.CategoryAcceptedPlayerIds.Add(responder.PlayerId);
+
+            if (room.AllPlayersAcceptedCategory() && categoryCards != null)
+            {
+                int? effectiveBoardSize = ResolveEffectiveBoardSize(room.ProposedBoardSize, categoryCards.Count);
+                room.Category = room.ProposedCategory;
+                room.Status = "SelectingTarget";
+                BoardLayoutHelper.ApplyDeterministicBoard(
+                    room,
+                    room.ProposedCategory,
+                    categoryCards,
+                    effectiveBoardSize);
+                room.ProposedCategory = null;
+                room.ProposedBoardSize = null;
+                room.ProposedCategoryByRole = null;
+                room.ProposedCategoryByPlayerId = null;
+                room.CategoryAcceptedPlayerIds.Clear();
+            }
+
+            return BuildRoomStateResponse(room, role, request.PlayerId);
         });
+
+        return await BroadcastTurnStateAfterAsync(code, result);
+    }
+
+    private static int? NormalizeProposedBoardSize(int? requestedSize)
+    {
+        if (requestedSize is null or <= 0)
+        {
+            return null;
+        }
+
+        return Math.Clamp(requestedSize.Value, MinSampledBoardSize, 500);
+    }
+
+    private static int? ResolveEffectiveBoardSize(int? requestedSize, int totalAvailableCards)
+    {
+        if (totalAvailableCards <= 0)
+        {
+            return null;
+        }
+
+        if (totalAvailableCards <= SamplingThreshold)
+        {
+            return totalAvailableCards;
+        }
+
+        int desired = requestedSize ?? DefaultSampledBoardSize;
+        int minAllowed = Math.Min(MinSampledBoardSize, totalAvailableCards);
+        return Math.Clamp(desired, minAllowed, totalAvailableCards);
     }
 
     [HttpPost("{code}/select-target")]
@@ -153,60 +322,118 @@ public class RoomsController : ControllerBase
     {
         var result = _executor.ExecuteForPlayer<object>(code, request.PlayerId, (room, role) =>
         {
-            if (role == "creator")
+            if (!string.Equals(room.Status, "SelectingTarget", StringComparison.OrdinalIgnoreCase))
             {
-                room.CreatorTargetCardId = request.TargetId;
-            }
-            else
-            {
-                room.JoinerTargetCardId = request.TargetId;
+                return null;
             }
 
-            if (!string.IsNullOrEmpty(room.CreatorTargetCardId) && !string.IsNullOrEmpty(room.JoinerTargetCardId))
+            var requestedTargetId = request.TargetId?.Trim();
+            if (string.IsNullOrWhiteSpace(requestedTargetId))
             {
-                if (room.Status != "Playing")
-                {
-                    room.Status = "Playing";
-                    room.CurrentTurnRole = "creator";
-                    room.TurnDeadlineAt = DateTime.UtcNow.AddSeconds(GameRoom.TurnDurationSeconds);
-                }
+                return null;
             }
 
-            return BuildRoomStateResponse(room, role);
-        });
+            var matchedCard = room.Board.FirstOrDefault(c =>
+                string.Equals(c.Id?.Trim(), requestedTargetId, StringComparison.OrdinalIgnoreCase));
+            if (matchedCard is null)
+            {
+                return null;
+            }
+
+            var orderedPlayers = room.GetOrderedPlayers();
+            var seat = orderedPlayers.FirstOrDefault(p =>
+                string.Equals(p.PlayerId, request.PlayerId, StringComparison.OrdinalIgnoreCase))
+                ?? room.GetPlayerById(request.PlayerId)
+                ?? room.GetPlayerByRole(role);
+
+            if (seat is null)
+            {
+                return null;
+            }
+
+            seat.TargetCardId = matchedCard.Id;
+
+            if (seat.SeatIndex == 0 || string.Equals(seat.Role, "creator", StringComparison.OrdinalIgnoreCase))
+            {
+                room.CreatorTargetCardId = matchedCard.Id;
+            }
+            if (seat.SeatIndex == 1 || string.Equals(seat.Role, "joiner", StringComparison.OrdinalIgnoreCase))
+            {
+                room.JoinerTargetCardId = matchedCard.Id;
+            }
+
+            room.SyncLegacySeatFields();
+
+            var refreshedPlayers = room.GetOrderedPlayers();
+            bool everyoneSelected = refreshedPlayers.Count >= 2 &&
+                                    refreshedPlayers.All(p => !string.IsNullOrWhiteSpace(p.TargetCardId));
+
+            if (everyoneSelected && !string.Equals(room.Status, "Playing", StringComparison.OrdinalIgnoreCase))
+            {
+                var firstPlayerId = refreshedPlayers.First().PlayerId;
+                room.Status = "Playing";
+                room.SetCurrentTurnPlayer(firstPlayerId);
+                room.TurnDeadlineAt = DateTime.UtcNow.AddSeconds(GameRoom.TurnDurationSeconds);
+            }
+
+            return BuildRoomStateResponse(room, role, request.PlayerId);
+        }, errorMessage: "Invalid target card or phase.", returnBadRequestOnNull: true);
 
         return await BroadcastTurnStateAfterAsync(code, result);
     }
 
     [HttpPost("{code}/questions")]
-    public async Task<IActionResult> SubmitQuestion(string code, [FromBody] QuestionRequest request)
+    public async Task<IActionResult> SubmitQuestion(string code, [FromBody] AskRoomQuestionRequest request)
     {
         var result = _executor.ExecuteForPlayer<object>(
             code,
             request.PlayerId,
             (room, role) =>
-        {
-            var now = DateTime.UtcNow;
-            if (room.Status != "Playing" ||
-                room.CurrentTurnRole != role ||
-                !string.IsNullOrWhiteSpace(room.PendingQuestion) ||
-                room.TurnDeadlineAt is not DateTime deadline ||
-                deadline <= now)
             {
-                return null;
-            }
+                var now = DateTime.UtcNow;
+                var actor = room.GetPlayerById(request.PlayerId) ?? room.GetPlayerByRole(role);
+                var currentTurnPlayerId = room.CurrentTurnPlayerId ?? room.GetPlayerByRole(room.CurrentTurnRole)?.PlayerId;
+                var text = request.QuestionText?.Trim();
 
-            room.PendingQuestion = request.QuestionText;
-            room.PendingQuestionAskedByRole = role;
-            room.TurnDeadlineAt = now.AddSeconds(GameRoom.TurnDurationSeconds);
-            room.LastWrongGuessId = null;
-            room.LastWrongGuessByRole = null;
-            room.LastWrongGuessCardId = null;
-            room.LastWrongGuessCardName = null;
-            room.LastWrongGuessCardImageUrl = null;
+                if (actor is null ||
+                    string.IsNullOrWhiteSpace(text) ||
+                    room.Status != "Playing" ||
+                    !string.Equals(currentTurnPlayerId, actor.PlayerId, StringComparison.OrdinalIgnoreCase) ||
+                    !string.IsNullOrWhiteSpace(room.PendingQuestion) ||
+                    room.TurnDeadlineAt is not DateTime deadline ||
+                    deadline <= now)
+                {
+                    return null;
+                }
 
-            return BuildRoomStateResponse(room, role);
-        },
+                var opponents = room.GetOrderedPlayers()
+                    .Where(p => !string.Equals(p.PlayerId, actor.PlayerId, StringComparison.OrdinalIgnoreCase))
+                    .ToList();
+
+                var targetPlayer = !string.IsNullOrWhiteSpace(request.TargetPlayerId)
+                    ? opponents.FirstOrDefault(p => string.Equals(p.PlayerId, request.TargetPlayerId, StringComparison.OrdinalIgnoreCase))
+                    : opponents.FirstOrDefault();
+
+                if (targetPlayer is null)
+                {
+                    return null;
+                }
+
+                room.PendingQuestion = text;
+                room.PendingQuestionAskedByRole = actor.Role;
+                room.PendingQuestionAskedByPlayerId = actor.PlayerId;
+                room.PendingQuestionTargetPlayerId = targetPlayer.PlayerId;
+                room.TurnDeadlineAt = now.AddSeconds(GameRoom.TurnDurationSeconds);
+                room.LastWrongGuessId = null;
+                room.LastWrongGuessByRole = null;
+                room.LastWrongGuessByPlayerId = null;
+                room.LastWrongGuessTargetPlayerId = null;
+                room.LastWrongGuessCardId = null;
+                room.LastWrongGuessCardName = null;
+                room.LastWrongGuessCardImageUrl = null;
+
+                return BuildRoomStateResponse(room, role, request.PlayerId);
+            },
             errorMessage: "You can only ask a question on your active turn before its deadline.",
             returnBadRequestOnNull: true);
 
@@ -214,85 +441,132 @@ public class RoomsController : ControllerBase
     }
 
     [HttpPost("{code}/answers")]
-    public async Task<IActionResult> SubmitAnswer(string code, [FromBody] AnswerRequest request)
+    public async Task<IActionResult> SubmitAnswer(string code, [FromBody] AnswerRoomQuestionRequest request)
     {
         var result = _executor.ExecuteForPlayer<object>(
             code,
             request.PlayerId,
             (room, role) =>
-        {
-            var now = DateTime.UtcNow;
-            if (room.Status != "Playing" ||
-                string.IsNullOrWhiteSpace(room.PendingQuestion) ||
-                room.PendingQuestionAskedByRole != room.CurrentTurnRole ||
-                role == room.CurrentTurnRole ||
-                room.TurnDeadlineAt is not DateTime deadline ||
-                deadline <= now)
             {
-                return null;
-            }
+                var now = DateTime.UtcNow;
+                var responder = room.GetPlayerById(request.PlayerId) ?? room.GetPlayerByRole(role);
+                var askerId = room.PendingQuestionAskedByPlayerId ?? room.GetPlayerByRole(room.PendingQuestionAskedByRole)?.PlayerId;
+                var expectedResponderId = room.PendingQuestionTargetPlayerId
+                    ?? room.GetOrderedPlayers().FirstOrDefault(p => !string.Equals(p.PlayerId, askerId, StringComparison.OrdinalIgnoreCase))?.PlayerId;
 
-            room.QuestionHistory.Add(new RoomQuestionHistoryResponse(
-                room.PendingQuestion,
-                request.IsTrue ? "True" : "False",
-                room.PendingQuestionAskedByRole
-            ));
+                if (responder is null ||
+                    room.Status != "Playing" ||
+                    string.IsNullOrWhiteSpace(room.PendingQuestion) ||
+                    string.Equals(responder.PlayerId, askerId, StringComparison.OrdinalIgnoreCase) ||
+                    (!string.IsNullOrWhiteSpace(expectedResponderId) &&
+                     !string.Equals(responder.PlayerId, expectedResponderId, StringComparison.OrdinalIgnoreCase)) ||
+                    room.TurnDeadlineAt is not DateTime deadline ||
+                    deadline <= now)
+                {
+                    return null;
+                }
 
-            room.PendingQuestion = null;
-            room.PendingQuestionAskedByRole = null;
-            room.CurrentTurnRole = room.CurrentTurnRole == "creator" ? "joiner" : "creator";
-            room.TurnDeadlineAt = now.AddSeconds(GameRoom.TurnDurationSeconds);
+                room.QuestionHistory.Add(new RoomQuestionHistoryResponse(
+                    Question: room.PendingQuestion,
+                    Answer: request.IsTrue ? "True" : "False",
+                    AskedByRole: room.PendingQuestionAskedByRole ?? ActorRoleOrDefault(room, askerId),
+                    AskedByPlayerId: askerId,
+                    TargetPlayerId: responder.PlayerId,
+                    TargetPlayerName: responder.Name));
 
-            return BuildRoomStateResponse(room, role);
-        },
+                var nextTurnId = room.GetNextTurnPlayerId(askerId ?? room.CurrentTurnPlayerId);
+                room.PendingQuestion = null;
+                room.PendingQuestionAskedByRole = null;
+                room.PendingQuestionAskedByPlayerId = null;
+                room.PendingQuestionTargetPlayerId = null;
+                room.SetCurrentTurnPlayer(nextTurnId);
+                room.TurnDeadlineAt = now.AddSeconds(GameRoom.TurnDurationSeconds);
+
+                return BuildRoomStateResponse(room, role, request.PlayerId);
+            },
             errorMessage: "There is no question for you to answer or its deadline has passed.",
             returnBadRequestOnNull: true);
 
         return await BroadcastTurnStateAfterAsync(code, result);
     }
 
+    private static string ActorRoleOrDefault(GameRoom room, string? playerId) =>
+        room.GetPlayerById(playerId)?.Role ?? room.CurrentTurnRole;
+
     [HttpPost("{code}/guess")]
-    public async Task<IActionResult> SubmitGuess(string code, [FromBody] GuessRequest request)
+    public async Task<IActionResult> SubmitGuess(string code, [FromBody] GuessRoomCardRequest request)
     {
         var result = _executor.ExecuteForPlayer<object>(
             code,
             request.PlayerId,
             (room, role) =>
             {
-                if (room.Status != "Playing")
+                var guesser = room.GetPlayerById(request.PlayerId) ?? room.GetPlayerByRole(role);
+                var currentTurnPlayerId = room.CurrentTurnPlayerId ?? room.GetPlayerByRole(room.CurrentTurnRole)?.PlayerId;
+
+                if (guesser is null ||
+                    room.Status != "Playing" ||
+                    !string.Equals(currentTurnPlayerId, guesser.PlayerId, StringComparison.OrdinalIgnoreCase) ||
+                    !string.IsNullOrEmpty(room.PendingQuestion) ||
+                    room.TurnDeadlineAt is not DateTime deadline ||
+                    deadline <= DateTime.UtcNow)
                 {
                     return null;
                 }
 
-                if (!string.Equals(room.CurrentTurnRole, role, StringComparison.OrdinalIgnoreCase))
+                var opponents = room.GetOrderedPlayers()
+                    .Where(p => !string.Equals(p.PlayerId, guesser.PlayerId, StringComparison.OrdinalIgnoreCase))
+                    .ToList();
+
+                RoomPlayerSeat? targetOpponent;
+                if (!string.IsNullOrWhiteSpace(request.TargetPlayerId))
                 {
-                    return null;
+                    targetOpponent = opponents.FirstOrDefault(p =>
+                        string.Equals(p.PlayerId, request.TargetPlayerId, StringComparison.OrdinalIgnoreCase));
+                    if (targetOpponent is null || guesser.GuessedTargetPlayerIds.Contains(targetOpponent.PlayerId))
+                    {
+                        return null;
+                    }
+                }
+                else
+                {
+                    targetOpponent = opponents.FirstOrDefault(p => !guesser.GuessedTargetPlayerIds.Contains(p.PlayerId));
+                    if (targetOpponent is null)
+                    {
+                        return null;
+                    }
                 }
 
-                if (!string.IsNullOrEmpty(room.PendingQuestion))
-                {
-                    return null;
-                }
-
-                if (room.TurnDeadlineAt is not DateTime deadline || deadline <= DateTime.UtcNow)
-                {
-                    return null;
-                }
-
-                string? opponentTargetId = role == "creator" ? room.JoinerTargetCardId : room.CreatorTargetCardId;
                 bool isCorrect = !string.IsNullOrWhiteSpace(request.CardId) &&
-                                 request.CardId.Equals(opponentTargetId, StringComparison.OrdinalIgnoreCase);
+                                 !string.IsNullOrWhiteSpace(targetOpponent.TargetCardId) &&
+                                 request.CardId.Equals(targetOpponent.TargetCardId, StringComparison.OrdinalIgnoreCase);
 
                 if (isCorrect)
                 {
-                    room.Status = "GameOver";
-                    room.WinnerRole = role;
-                    room.TurnDeadlineAt = null;
+                    guesser.Score += 1;
+                    guesser.GuessedTargetPlayerIds.Add(targetOpponent.PlayerId);
                     room.LastWrongGuessId = null;
                     room.LastWrongGuessByRole = null;
+                    room.LastWrongGuessByPlayerId = null;
+                    room.LastWrongGuessTargetPlayerId = null;
                     room.LastWrongGuessCardId = null;
                     room.LastWrongGuessCardName = null;
                     room.LastWrongGuessCardImageUrl = null;
+
+                    var guessedAllOpponents = opponents.All(opp => guesser.GuessedTargetPlayerIds.Contains(opp.PlayerId));
+                    if (guessedAllOpponents)
+                    {
+                        room.Status = "GameOver";
+                        room.WinnerRole = guesser.Role;
+                        room.WinnerPlayerId = guesser.PlayerId;
+                        room.TurnDeadlineAt = null;
+                    }
+                    else
+                    {
+                        var nextTurnId = room.GetNextTurnPlayerId(guesser.PlayerId);
+                        room.SetCurrentTurnPlayer(nextTurnId);
+                        room.TurnDeadlineAt = DateTime.UtcNow.AddSeconds(GameRoom.TurnDurationSeconds);
+                    }
                 }
                 else
                 {
@@ -300,16 +574,20 @@ public class RoomsController : ControllerBase
                         ? room.Board.FirstOrDefault(c => string.Equals(c.Id, request.CardId, StringComparison.OrdinalIgnoreCase))
                         : null;
 
-                    room.LastWrongGuessByRole = role;
+                    room.LastWrongGuessByRole = guesser.Role;
+                    room.LastWrongGuessByPlayerId = guesser.PlayerId;
+                    room.LastWrongGuessTargetPlayerId = targetOpponent.PlayerId;
                     room.LastWrongGuessCardId = guessedCard?.Id ?? request.CardId;
                     room.LastWrongGuessCardName = guessedCard?.Name ?? "that character";
                     room.LastWrongGuessCardImageUrl = guessedCard?.ImageUrl ?? string.Empty;
                     room.LastWrongGuessId = Guid.NewGuid().ToString("N");
-                    room.CurrentTurnRole = role == "creator" ? "joiner" : "creator";
+
+                    var nextTurnId = room.GetNextTurnPlayerId(guesser.PlayerId);
+                    room.SetCurrentTurnPlayer(nextTurnId);
                     room.TurnDeadlineAt = DateTime.UtcNow.AddSeconds(GameRoom.TurnDurationSeconds);
                 }
 
-                return BuildRoomStateResponse(room, role);
+                return BuildRoomStateResponse(room, role, request.PlayerId);
             },
             errorMessage: "You can only make a guess on your active turn before its deadline with no pending question.",
             returnBadRequestOnNull: true);
@@ -318,10 +596,18 @@ public class RoomsController : ControllerBase
     }
 
     [HttpPost("{code}/cards/flip")]
-    public IActionResult FlipCard(string code, [FromBody] FlipCardRequest request) =>
+    public IActionResult FlipCard(string code, [FromBody] FlipRoomCardRequest request) =>
         _executor.ExecuteForPlayer<object>(code, request.PlayerId, (room, role) =>
         {
-            if (role == "creator")
+            var seat = room.GetPlayerById(request.PlayerId) ?? room.GetPlayerByRole(role);
+            if (seat != null)
+            {
+                if (seat.FlippedCardIds.Contains(request.CardId))
+                    seat.FlippedCardIds.Remove(request.CardId);
+                else
+                    seat.FlippedCardIds.Add(request.CardId);
+            }
+            else if (role == "creator")
             {
                 if (room.CreatorFlippedCardIds.Contains(request.CardId))
                     room.CreatorFlippedCardIds.Remove(request.CardId);
@@ -336,22 +622,36 @@ public class RoomsController : ControllerBase
                     room.JoinerFlippedCardIds.Add(request.CardId);
             }
 
-            return BuildRoomStateResponse(room, role);
+            room.SyncLegacySeatFields();
+            return BuildRoomStateResponse(room, role, request.PlayerId);
         });
 
     [HttpPost("{code}/reset")]
     public IActionResult ResetBoard(string code, [FromQuery] string playerId) =>
         _executor.ExecuteForPlayer<object>(code, playerId, (room, role) =>
         {
-            if (role == "creator") room.CreatorFlippedCardIds.Clear();
-            else room.JoinerFlippedCardIds.Clear();
+            var seat = room.GetPlayerById(playerId) ?? room.GetPlayerByRole(role);
+            if (seat != null)
+            {
+                seat.FlippedCardIds.Clear();
+            }
+            else if (role == "creator")
+            {
+                room.CreatorFlippedCardIds.Clear();
+            }
+            else
+            {
+                room.JoinerFlippedCardIds.Clear();
+            }
 
-            return BuildRoomStateResponse(room, role);
+            room.SyncLegacySeatFields();
+            return BuildRoomStateResponse(room, role, playerId);
         });
 
     [HttpPost("{code}/rematch")]
-    public IActionResult RequestRematch(string code, [FromBody] RematchRequest request) =>
-        _executor.ExecuteForPlayer<object>(
+    public async Task<IActionResult> RequestRematch(string code, [FromBody] RematchRequest request)
+    {
+        var result = _executor.ExecuteForPlayer<object>(
             code,
             request.PlayerId,
             (room, role) =>
@@ -361,16 +661,33 @@ public class RoomsController : ControllerBase
                     return null;
                 }
 
-                room.RequestRematch(role);
-                return BuildRoomStateResponse(room, role);
+                room.RequestRematch(request.PlayerId);
+                return BuildRoomStateResponse(room, role, request.PlayerId);
             },
             errorMessage: "A rematch can only be requested after the match is over.",
             returnBadRequestOnNull: true);
 
-    private static object BuildRoomStateResponse(GameRoom room, string role)
+        return await BroadcastTurnStateAfterAsync(code, result);
+    }
+
+    private static object BuildRoomStateResponse(GameRoom room, string role, string? viewerPlayerId = null)
     {
-        var flippedSet = role == "creator" ? room.CreatorFlippedCardIds : room.JoinerFlippedCardIds;
-        var opponentFlippedSet = role == "creator" ? room.JoinerFlippedCardIds : room.CreatorFlippedCardIds;
+        room.SyncLegacySeatFields();
+        var orderedPlayers = room.GetOrderedPlayers();
+        var viewer = room.GetPlayerById(viewerPlayerId) ?? room.GetPlayerByRole(role) ?? orderedPlayers.FirstOrDefault();
+        var effectiveRole = viewer?.Role ?? role;
+
+        var flippedSet = viewer?.FlippedCardIds
+            ?? (effectiveRole == "creator" ? room.CreatorFlippedCardIds : room.JoinerFlippedCardIds);
+
+        var otherPlayers = orderedPlayers
+            .Where(p => viewer is null || !string.Equals(p.PlayerId, viewer.PlayerId, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+
+        var primaryOpponent = otherPlayers.FirstOrDefault();
+        var opponentFlippedSet = primaryOpponent?.FlippedCardIds
+            ?? (effectiveRole == "creator" ? room.JoinerFlippedCardIds : room.CreatorFlippedCardIds);
+
         var boardWithFlipState = room.Board.Select(c => new
         {
             c.Id,
@@ -381,55 +698,121 @@ public class RoomsController : ControllerBase
             IsFlipped = flippedSet.Contains(c.Id)
         }).ToList();
 
-        string? myTargetId = role == "creator" ? room.CreatorTargetCardId : room.JoinerTargetCardId;
-        string? opponentTargetId = role == "creator" ? room.JoinerTargetCardId : room.CreatorTargetCardId;
+        string? myTargetId = !string.IsNullOrWhiteSpace(viewer?.TargetCardId)
+            ? viewer!.TargetCardId
+            : (effectiveRole == "creator"
+                ? room.CreatorTargetCardId
+                : (effectiveRole == "joiner" ? room.JoinerTargetCardId : null));
+
         var myTargetCard = !string.IsNullOrWhiteSpace(myTargetId)
             ? room.Board.FirstOrDefault(c => string.Equals(c.Id, myTargetId, StringComparison.OrdinalIgnoreCase))
             : null;
-        var opponentTargetCard = room.Status == "GameOver" && !string.IsNullOrWhiteSpace(opponentTargetId)
-            ? room.Board.FirstOrDefault(c => string.Equals(c.Id, opponentTargetId, StringComparison.OrdinalIgnoreCase))
-            : null;
-        var opponentGuessTargetCard = room.Status == "GameOver"
-            ? myTargetCard
-            : null;
-        string? winnerName = room.WinnerRole == "creator"
-            ? room.CreatorName
-            : (room.WinnerRole == "joiner" ? room.JoinerName : null);
+
+        bool allPlayersSelected = orderedPlayers.Count >= 2 &&
+                                orderedPlayers.All(p => !string.IsNullOrWhiteSpace(p.TargetCardId));
+
+        var opponentTargets = otherPlayers
+            .Where(opp => room.Status == "GameOver" || (viewer != null && viewer.GuessedTargetPlayerIds.Contains(opp.PlayerId)))
+            .Where(opp => !string.IsNullOrWhiteSpace(opp.TargetCardId))
+            .Select(opp => new
+            {
+                opp.PlayerId,
+                opp.Name,
+                opp.Role,
+                opp.SeatIndex,
+                TargetCard = room.Board.FirstOrDefault(c => string.Equals(c.Id, opp.TargetCardId, StringComparison.OrdinalIgnoreCase))
+            })
+            .ToList();
+
+        var opponentTargetCard =
+            opponentTargets.FirstOrDefault(t =>
+                !string.IsNullOrWhiteSpace(room.WinnerPlayerId) &&
+                string.Equals(t.PlayerId, room.WinnerPlayerId, StringComparison.OrdinalIgnoreCase))?.TargetCard
+            ?? opponentTargets.FirstOrDefault(t =>
+                !string.IsNullOrWhiteSpace(room.LastWrongGuessTargetPlayerId) &&
+                string.Equals(t.PlayerId, room.LastWrongGuessTargetPlayerId, StringComparison.OrdinalIgnoreCase))?.TargetCard
+            ?? opponentTargets.FirstOrDefault()?.TargetCard;
+
+        var opponentGuessTargetCard = room.Status == "GameOver" ? myTargetCard : null;
+
+        var winnerPlayer = room.GetPlayerById(room.WinnerPlayerId) ?? room.GetPlayerByRole(room.WinnerRole);
+        string? winnerName = winnerPlayer?.Name
+            ?? (room.WinnerRole == "creator"
+                ? room.CreatorName
+                : (room.WinnerRole == "joiner" ? room.JoinerName : null));
+
+        var playersSummary = orderedPlayers.Select(p => new
+        {
+            p.PlayerId,
+            p.Name,
+            p.Role,
+            p.SeatIndex,
+            p.IsHost,
+            p.Score,
+            HasSelectedTarget = !string.IsNullOrWhiteSpace(p.TargetCardId),
+            OpenCardsCount = Math.Max(0, room.Board.Count - p.FlippedCardIds.Count),
+            GuessedTargetPlayerIds = p.GuessedTargetPlayerIds.ToList(),
+            IsCurrentTurn = string.Equals(room.CurrentTurnPlayerId, p.PlayerId, StringComparison.OrdinalIgnoreCase)
+        }).ToList();
+
+        var seat0 = orderedPlayers.ElementAtOrDefault(0);
+        var seat1 = orderedPlayers.ElementAtOrDefault(1);
+        var hasAcceptedProposedCategory = viewer != null && room.CategoryAcceptedPlayerIds.Contains(viewer.PlayerId);
 
         return new
         {
             room.Code,
+            room.GameMode,
+            room.TargetPlayerCount,
+            PlayersCount = orderedPlayers.Count,
+            Players = playersSummary,
             room.Status,
             room.RoundNumber,
             room.RematchCreatorAccepted,
             room.RematchJoinerAccepted,
+            RematchAcceptedPlayerIds = room.RematchAcceptedPlayerIds.ToList(),
             CompletedGamesCount = room.CompletedGames.Count,
             room.Category,
+            BoardSize = room.BoardSize ?? room.Board.Count,
+            room.LayoutSeed,
             room.ProposedCategory,
+            room.ProposedBoardSize,
             room.ProposedCategoryByRole,
+            room.ProposedCategoryByPlayerId,
+            CategoryAcceptedPlayerIds = room.CategoryAcceptedPlayerIds.ToList(),
+            HasAcceptedProposedCategory = hasAcceptedProposedCategory,
             room.CurrentTurnRole,
+            room.CurrentTurnPlayerId,
             room.TurnDeadlineAt,
             room.PendingQuestion,
             room.PendingQuestionAskedByRole,
+            room.PendingQuestionAskedByPlayerId,
+            room.PendingQuestionTargetPlayerId,
             room.WinnerRole,
+            room.WinnerPlayerId,
             WinnerName = winnerName,
             CreatorName = room.CreatorName,
             JoinerName = room.JoinerName,
-            Role = role,
-            HasSelectedTarget = myTargetId != null,
-            BothTargetsSelected = room.CreatorTargetCardId != null && room.JoinerTargetCardId != null,
+            Role = effectiveRole,
+            PlayerId = viewer?.PlayerId ?? viewerPlayerId,
+            MyScore = viewer?.Score ?? 0,
+            HasSelectedTarget = !string.IsNullOrWhiteSpace(myTargetId),
+            BothTargetsSelected = allPlayersSelected,
             MyTargetCard = myTargetCard,
             OpponentTargetCard = opponentTargetCard,
             OpponentGuessTargetCard = opponentGuessTargetCard,
+            RevealedOpponentTargets = opponentTargets,
             room.LastWrongGuessId,
             room.LastWrongGuessByRole,
+            room.LastWrongGuessByPlayerId,
+            room.LastWrongGuessTargetPlayerId,
             room.LastWrongGuessCardId,
             room.LastWrongGuessCardName,
             room.LastWrongGuessCardImageUrl,
             Board = boardWithFlipState,
             TotalCardsCount = room.Board.Count,
-            CreatorOpenCardsCount = room.Board.Count - room.CreatorFlippedCardIds.Count,
-            JoinerOpenCardsCount = room.Board.Count - room.JoinerFlippedCardIds.Count,
+            CreatorOpenCardsCount = room.Board.Count - (seat0?.FlippedCardIds.Count ?? room.CreatorFlippedCardIds.Count),
+            JoinerOpenCardsCount = room.Board.Count - (seat1?.FlippedCardIds.Count ?? room.JoinerFlippedCardIds.Count),
             OpponentFlippedCardIds = opponentFlippedSet,
             room.QuestionHistory
         };
@@ -444,113 +827,4 @@ public class RoomsController : ControllerBase
 
         return result;
     }
-}
-
-public class CreateRoomRequest
-{
-    [JsonPropertyName("playerName")]
-    public string PlayerName { get; set; } = string.Empty;
-}
-
-public class JoinRoomRequest
-{
-    [JsonPropertyName("code")]
-    public string Code { get; set; } = string.Empty;
-
-    [JsonPropertyName("roomCode")]
-    public string RoomCode
-    {
-        get => Code;
-        set => Code = value;
-    }
-
-    [JsonPropertyName("playerName")]
-    public string PlayerName { get; set; } = string.Empty;
-}
-
-public class ProposeCategoryRequest
-{
-    [JsonPropertyName("playerId")]
-    public string PlayerId { get; set; } = string.Empty;
-
-    [JsonPropertyName("category")]
-    public string Category { get; set; } = string.Empty;
-}
-
-public class RespondCategoryRequest
-{
-    [JsonPropertyName("playerId")]
-    public string PlayerId { get; set; } = string.Empty;
-
-    [JsonPropertyName("accept")]
-    public bool Accept { get; set; }
-}
-
-public class SelectTargetRequest
-{
-    [JsonPropertyName("playerId")]
-    public string PlayerId { get; set; } = string.Empty;
-
-    [JsonPropertyName("category")]
-    public string Category { get; set; } = string.Empty;
-
-    [JsonPropertyName("targetId")]
-    public string TargetId { get; set; } = string.Empty;
-}
-
-public class QuestionRequest
-{
-    [JsonPropertyName("playerId")]
-    public string PlayerId { get; set; } = string.Empty;
-
-    [JsonPropertyName("questionText")]
-    public string QuestionText { get; set; } = string.Empty;
-}
-
-public class AnswerRequest
-{
-    [JsonPropertyName("playerId")]
-    public string PlayerId { get; set; } = string.Empty;
-
-    [JsonPropertyName("isTrue")]
-    public bool IsTrue { get; set; }
-}
-
-public class GuessRequest
-{
-    [JsonPropertyName("playerId")]
-    public string PlayerId { get; set; } = string.Empty;
-
-    [JsonPropertyName("cardId")]
-    public string CardId { get; set; } = string.Empty;
-}
-
-public class FlipCardRequest
-{
-    [JsonPropertyName("playerId")]
-    public string PlayerId { get; set; } = string.Empty;
-
-    [JsonPropertyName("cardId")]
-    public string CardId { get; set; } = string.Empty;
-}
-
-public class RoomMembershipResponse
-{
-    public RoomMembershipResponse() { }
-
-    public RoomMembershipResponse(string roomCode, string playerId, string role)
-    {
-        RoomCode = roomCode;
-        PlayerId = playerId;
-        Role = role;
-    }
-
-    [JsonPropertyName("roomCode")]
-    public string RoomCode { get; set; } = string.Empty;
-
-    [JsonPropertyName("playerId")]
-    public string PlayerId { get; set; } = string.Empty;
-
-    [JsonPropertyName("role")]
-    public string Role { get; set; } = string.Empty;
 }

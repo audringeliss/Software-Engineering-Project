@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 
 function SecretCardSelector({
     cards = [],
@@ -12,6 +12,14 @@ function SecretCardSelector({
 }) {
     const [searchQuery, setSearchQuery] = useState('');
     const [stagedCardId, setStagedCardId] = useState(selectedCardId);
+
+    useEffect(() => {
+        if (isLockedIn) {
+            setStagedCardId(selectedCardId);
+        } else {
+            setStagedCardId(selectedCardId ?? null);
+        }
+    }, [selectedCardId, isLockedIn]);
 
     const normalizedCards = useMemo(() => {
         if (!Array.isArray(cards)) return [];
@@ -52,6 +60,14 @@ function SecretCardSelector({
         }
     };
 
+    const handleClearSelection = () => {
+        if (isLockedIn) return;
+        setStagedCardId(null);
+        if (typeof onSelectCard === 'function') {
+            onSelectCard(null);
+        }
+    };
+
     const handleConfirmClick = () => {
         if (!activeCard || isLockedIn) return;
         if (typeof onConfirmSecretCard === 'function') {
@@ -68,32 +84,35 @@ function SecretCardSelector({
     if (isLockedIn && activeCard) {
         return (
             <section className="panel secret-picker secret-picker--locked" aria-live="polite">
-                <div className="secret-picker__locked-banner">
-                    <div>
-                        <span className="secret-picker__badge secret-picker__badge--locked">
-                            SECRET CARD LOCKED IN
-                        </span>
-                        <h2>Your Secret Card: {activeCard.name}</h2>
-                        <p>
-                            {opponentName} won&apos;t see this pick. Waiting for {opponentName} to finish choosing their secret card...
-                        </p>
-                    </div>
+                <div className="secret-locked-view">
+                    <span className="secret-picker__badge secret-picker__badge--locked">
+                        SECRET CARD LOCKED IN
+                    </span>
+                    <h2>Your Secret Card: {activeCard.name}</h2>
+                    <p>
+                        {opponentName} won&apos;t see this pick. Waiting for {opponentName} to finish choosing their secret card...
+                    </p>
 
-                    <article className="secret-card-tile secret-card-tile--selected secret-card-tile--featured" title={activeCard.name}>
+                    <article
+                        className="secret-card-tile secret-card-tile--selected secret-locked-square"
+                        title={activeCard.name}
+                    >
                         <span className="secret-card-tile__tag">SECRET</span>
-                        {activeCard.imageUrl ? (
-                            <img
-                                src={activeCard.imageUrl}
-                                alt={activeCard.name}
-                                className="secret-card-tile__img"
-                                loading="lazy"
-                                onError={(e) => {
-                                    e.currentTarget.style.display = 'none';
-                                }}
-                            />
-                        ) : (
-                            <div className="secret-card-tile__placeholder" aria-hidden="true">?</div>
-                        )}
+                        <div className="secret-locked-square__media">
+                            {activeCard.imageUrl ? (
+                                <img
+                                    src={activeCard.imageUrl}
+                                    alt={activeCard.name}
+                                    className="secret-locked-square__img"
+                                    loading="lazy"
+                                    onError={(e) => {
+                                        e.currentTarget.style.display = 'none';
+                                    }}
+                                />
+                            ) : (
+                                <div className="secret-card-tile__placeholder" aria-hidden="true">?</div>
+                            )}
+                        </div>
                         <span className="secret-card-tile__name" title={activeCard.name}>
                             {activeCard.name}
                         </span>
@@ -165,7 +184,8 @@ function SecretCardSelector({
                             <button
                                 type="button"
                                 className="reset-board-btn"
-                                onClick={() => setStagedCardId(null)}
+                                onClick={handleClearSelection}
+                                disabled={isLockedIn}
                             >
                                 Clear Selection
                             </button>
@@ -173,6 +193,7 @@ function SecretCardSelector({
                                 type="button"
                                 className="primary-button secret-picker__confirm-btn"
                                 onClick={handleConfirmClick}
+                                disabled={isLockedIn}
                             >
                                 Lock In Secret Card
                             </button>
@@ -208,6 +229,7 @@ function SecretCardSelector({
                                 role="option"
                                 aria-selected={Boolean(isSelected)}
                                 title={card.name}
+                                disabled={isLockedIn}
                                 onClick={() => handleCardClick(card)}
                                 className={`secret-card-tile ${isSelected ? 'secret-card-tile--selected' : ''}`}
                             >

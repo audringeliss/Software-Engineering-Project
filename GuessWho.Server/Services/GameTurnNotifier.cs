@@ -14,15 +14,49 @@ public sealed class GameTurnNotifier
 
     public Task BroadcastAsync(GameRoom room, string? timedOutRole = null, CancellationToken cancellationToken = default)
     {
-        return _hubContext.Clients.Group(room.Code).SendAsync("TurnStateUpdated", new
-        {
-            RoomCode = room.Code,
-            room.Status,
-            room.CurrentTurnRole,
-            room.TurnDeadlineAt,
-            room.PendingQuestion,
-            room.PendingQuestionAskedByRole,
-            TimedOutRole = timedOutRole
-        }, cancellationToken);
+        room.SyncLegacySeatFields();
+        var orderedPlayers = room.GetOrderedPlayers();
+        var currentTurnPlayer = room.GetPlayerById(room.CurrentTurnPlayerId)
+            ?? room.GetPlayerByRole(room.CurrentTurnRole);
+
+        return _hubContext.Clients.Group(room.Code).SendAsync(
+            "TurnStateChanged",
+            new
+            {
+                RoomCode = room.Code,
+                GameMode = room.GameMode,
+                TargetPlayerCount = room.TargetPlayerCount,
+                PlayersCount = orderedPlayers.Count,
+                Status = room.Status,
+                RoundNumber = room.RoundNumber,
+                Category = room.Category,
+                ProposedCategory = room.ProposedCategory,
+                ProposedCategoryByRole = room.ProposedCategoryByRole,
+                CurrentTurnRole = room.CurrentTurnRole,
+                CurrentTurnPlayerId = room.CurrentTurnPlayerId,
+                CurrentTurnPlayerName = currentTurnPlayer?.Name,
+                TurnDeadlineAt = room.TurnDeadlineAt,
+                TimedOutRole = timedOutRole,
+                PendingQuestion = room.PendingQuestion,
+                PendingQuestionAskedByRole = room.PendingQuestionAskedByRole,
+                PendingQuestionAskedByPlayerId = room.PendingQuestionAskedByPlayerId,
+                PendingQuestionTargetPlayerId = room.PendingQuestionTargetPlayerId,
+                WinnerRole = room.WinnerRole,
+                WinnerPlayerId = room.WinnerPlayerId,
+                Players = orderedPlayers.Select(p => new
+                {
+                    p.PlayerId,
+                    p.Name,
+                    p.Role,
+                    p.SeatIndex,
+                    p.IsHost,
+                    p.Score,
+                    HasSelectedTarget = !string.IsNullOrWhiteSpace(p.TargetCardId),
+                    OpenCardsCount = Math.Max(0, room.Board.Count - p.FlippedCardIds.Count),
+                    GuessedTargetPlayerIds = p.GuessedTargetPlayerIds.ToList(),
+                    IsCurrentTurn = string.Equals(room.CurrentTurnPlayerId, p.PlayerId, StringComparison.OrdinalIgnoreCase)
+                }).ToList()
+            },
+            cancellationToken);
     }
 }
