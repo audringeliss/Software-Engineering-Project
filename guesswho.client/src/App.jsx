@@ -902,14 +902,6 @@ function GuessWhoContent() {
     const revealedTargets = Array.isArray(roomState?.revealedOpponentTargets)
         ? roomState.revealedOpponentTargets
         : [];
-    const rawOpponentTarget =
-        revealedTargets.find(t => String(t?.playerId ?? t?.PlayerId ?? '').toLowerCase() === String(winnerPlayerId).toLowerCase())?.targetCard
-        ?? revealedTargets[0]?.targetCard
-        ?? roomState?.opponentTargetCard
-        ?? roomState?.OpponentTargetCard
-        ?? (didIWin ? winningCard : null);
-    const opponentChosenName = rawOpponentTarget?.name ?? rawOpponentTarget?.Name ?? '';
-    const opponentChosenImage = rawOpponentTarget?.imageUrl ?? rawOpponentTarget?.ImageUrl ?? '';
 
     const rawMyTarget =
         roomState?.myTargetCard
@@ -917,12 +909,49 @@ function GuessWhoContent() {
         ?? roomState?.opponentGuessTargetCard
         ?? roomState?.OpponentGuessTargetCard
         ?? null;
-    const myChosenName = rawMyTarget?.name ?? rawMyTarget?.Name ?? '';
-    const myChosenImage = rawMyTarget?.imageUrl ?? rawMyTarget?.ImageUrl ?? '';
     const serverMyTargetId = rawMyTarget?.id ?? rawMyTarget?.Id ?? null;
     const effectiveSelectedTargetId = hasSelectedTarget
         ? (serverMyTargetId ?? selectedTargetId)
         : selectedTargetId;
+
+    const revealedByPlayerId = new Map(
+        revealedTargets.map(t => [
+            String(t?.playerId ?? t?.PlayerId ?? '').toLowerCase(),
+            t?.targetCard ?? t?.TargetCard ?? null,
+        ])
+    );
+
+    const orderedGameOverPlayers = players.length > 0
+        ? players
+        : [
+            { playerId: myRole === 'creator' ? myPlayerId : 'opp', name: roomState?.creatorName || 'Player 1', role: 'creator', seatIndex: 0 },
+            { playerId: myRole === 'joiner' ? myPlayerId : 'opp', name: roomState?.joinerName || 'Player 2', role: 'joiner', seatIndex: 1 },
+        ];
+
+    const gameOverReveals = orderedGameOverPlayers.map((p, idx) => {
+        const pid = String(p?.playerId ?? p?.PlayerId ?? idx);
+        const pidLower = pid.toLowerCase();
+        const isMe = myPlayerId
+            ? pidLower === String(myPlayerId).toLowerCase()
+            : (p?.role ?? p?.Role) === myRole;
+        const isGuessedByMe = !isMe && myGuessedIds.has(pid);
+
+        const card = isMe
+            ? rawMyTarget
+            : (revealedByPlayerId.get(pidLower)
+                ?? (orderedGameOverPlayers.length === 2
+                    ? (roomState?.opponentTargetCard ?? roomState?.OpponentTargetCard ?? (didIWin ? winningCard : null))
+                    : null));
+
+        return {
+            playerId: pid,
+            playerName: p?.name ?? p?.Name ?? `Player ${idx + 1}`,
+            isMe,
+            isGuessedByMe,
+            cardName: card?.name ?? card?.Name ?? 'Unknown',
+            cardImage: card?.imageUrl ?? card?.ImageUrl ?? '',
+        };
+    });
 
     const targetPlayerCount = roomState?.targetPlayerCount ?? roomState?.TargetPlayerCount ?? 2;
     const isHost = Boolean(meSeat?.isHost ?? meSeat?.IsHost ?? myRole === 'creator');
@@ -1187,44 +1216,46 @@ function GuessWhoContent() {
                         </button>
                     </div>
 
-                    <div className="game-over-reveals">
-                        {opponentChosenName && (
-                            <div className={`game-over-reveal ${didIWin ? 'game-over-reveal--victory' : 'game-over-reveal--defeat'}`}>
-                                <span className="game-over-reveal__label">
-                                    Revealed Secret Character
-                                </span>
-                                <div className="game-over-reveal__card">
-                                    {opponentChosenImage && (
-                                        <img
-                                            src={opponentChosenImage}
-                                            alt={opponentChosenName}
-                                            className="game-over-reveal__img"
-                                        />
-                                    )}
-                                    <span className="game-over-reveal__name">
-                                        {opponentChosenName}
-                                    </span>
-                                </div>
-                            </div>
-                        )}
+                    <div
+                        className={`game-over-reveals ${gameOverReveals.length > 2 ? 'game-over-reveals--multi' : ''}`}
+                    >
+                        {gameOverReveals.map((entry) => {
+                            const statusLabel = entry.isMe
+                                ? 'Your Secret Character'
+                                : entry.isGuessedByMe
+                                    ? 'Guessed ✓'
+                                    : 'Not Guessed';
 
-                        <div className={`game-over-reveal ${didIWin ? 'game-over-reveal--victory' : 'game-over-reveal--defeat'}`}>
-                            <span className="game-over-reveal__label">
-                                Your Chosen Character
-                            </span>
-                            <div className="game-over-reveal__card">
-                                {myChosenImage && (
-                                    <img
-                                        src={myChosenImage}
-                                        alt={myChosenName || 'Your chosen character'}
-                                        className="game-over-reveal__img"
-                                    />
-                                )}
-                                <span className="game-over-reveal__name">
-                                    {myChosenName || 'Unknown'}
-                                </span>
-                            </div>
-                        </div>
+                            return (
+                                <div
+                                    key={entry.playerId}
+                                    className={`game-over-reveal ${
+                                        entry.isGuessedByMe
+                                            ? 'game-over-reveal--guessed'
+                                            : 'game-over-reveal--neutral'
+                                    }`}
+                                >
+                                    <span className="game-over-reveal__player">
+                                        {entry.isMe ? `${entry.playerName} (You)` : entry.playerName}
+                                    </span>
+                                    <span className="game-over-reveal__label">
+                                        {statusLabel}
+                                    </span>
+                                    <div className="game-over-reveal__card">
+                                        {entry.cardImage && (
+                                            <img
+                                                src={entry.cardImage}
+                                                alt={entry.cardName}
+                                                className="game-over-reveal__img"
+                                            />
+                                        )}
+                                        <span className="game-over-reveal__name">
+                                            {entry.cardName}
+                                        </span>
+                                    </div>
+                                </div>
+                            );
+                        })}
                     </div>
 
                     <div className="game-over-stats-pill">
