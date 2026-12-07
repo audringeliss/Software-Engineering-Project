@@ -606,9 +606,6 @@ function GuessWhoContent() {
             ? 'Your turn: ask or guess'
             : `${opponentName}'s turn: ask or guess`;
     const totalCardsCount = roomState?.boardSize ?? roomState?.totalCardsCount ?? safeCards.length;
-    const activeCategoryLabel = roomState?.category || selectedCategory;
-    const activeRoundNumber = roomState?.roundNumber ?? 1;
-    const activeLayoutSeed = roomState?.layoutSeed ?? null;
     const myOpenCount = myRole === 'creator'
         ? (roomState?.creatorOpenCardsCount ?? totalCardsCount)
         : (roomState?.joinerOpenCardsCount ?? totalCardsCount);
@@ -787,32 +784,21 @@ function GuessWhoContent() {
             </div>
 
             {isPlaying ? (
-                <>
-                    <div className="vs-scoreboard">
-                        <div className={`vs-player-card ${currentTurnRole === 'creator' ? 'vs-player-card--active' : ''}`}>
-                            <div className="vs-player-name">{roomState?.creatorName || 'Player 1'}</div>
-                            <div className="vs-card-count">{roomState?.creatorOpenCardsCount ?? 0} / {totalCardsCount} cards</div>
-                            {currentTurnRole === 'creator' && <div className="vs-turn-indicator">Active Turn</div>}
-                        </div>
-
-                        <div className="vs-divider">VS</div>
-
-                        <div className={`vs-player-card ${currentTurnRole === 'joiner' ? 'vs-player-card--active' : ''}`}>
-                            <div className="vs-player-name">{roomState?.joinerName || 'Player 2'}</div>
-                            <div className="vs-card-count">{roomState?.joinerOpenCardsCount ?? 0} / {totalCardsCount} cards</div>
-                            {currentTurnRole === 'joiner' && <div className="vs-turn-indicator">Active Turn</div>}
-                        </div>
+                <div className="vs-scoreboard">
+                    <div className={`vs-player-card ${currentTurnRole === 'creator' ? 'vs-player-card--active' : ''}`}>
+                        <div className="vs-player-name">{roomState?.creatorName || 'Player 1'}</div>
+                        <div className="vs-card-count">{roomState?.creatorOpenCardsCount ?? 0} / {totalCardsCount} cards</div>
+                        {currentTurnRole === 'creator' && <div className="vs-turn-indicator">Active Turn</div>}
                     </div>
 
-                    <div className="board-meta-banner" aria-label="Active board and shuffle details">
-                        <span><strong>Deck:</strong> {activeCategoryLabel}</span>
-                        <span><strong>Board Size:</strong> {totalCardsCount} shuffled cards</span>
-                        <span><strong>Round:</strong> #{activeRoundNumber}</span>
-                        {activeLayoutSeed !== null && (
-                            <span><strong>Shared Seed:</strong> #{activeLayoutSeed}</span>
-                        )}
+                    <div className="vs-divider">VS</div>
+
+                    <div className={`vs-player-card ${currentTurnRole === 'joiner' ? 'vs-player-card--active' : ''}`}>
+                        <div className="vs-player-name">{roomState?.joinerName || 'Player 2'}</div>
+                        <div className="vs-card-count">{roomState?.joinerOpenCardsCount ?? 0} / {totalCardsCount} cards</div>
+                        {currentTurnRole === 'joiner' && <div className="vs-turn-indicator">Active Turn</div>}
                     </div>
-                </>
+                </div>
             ) : (
                 <header className="game-header"><h1 className="game-title">GUESS WHO?</h1></header>
             )}
