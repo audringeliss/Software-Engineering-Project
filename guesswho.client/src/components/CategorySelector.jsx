@@ -78,6 +78,7 @@ function CategorySelector({
     myRole,
     creatorName = 'Room Creator',
     joinerName = 'Opponent',
+    disabled = false,
     onProposeCategory,
     onRespondCategory,
     onCancelProposal
@@ -203,6 +204,12 @@ function CategorySelector({
     }, [isModalOpen]);
 
     useEffect(() => {
+        if (disabled) {
+            setIsModalOpen(false);
+        }
+    }, [disabled]);
+
+    useEffect(() => {
         setIsSubmittingResponse(false);
     }, [proposedCategory, rawAcceptedList.length]);
 
@@ -213,6 +220,7 @@ function CategorySelector({
     }, [proposedCategory]);
 
     const handleOpenPreviewModal = (value) => {
+        if (disabled) return;
         setPreviewCategory(value);
         setIsModalOpen(true);
     };
@@ -351,7 +359,7 @@ function CategorySelector({
             ? (joinerName || 'other players')
             : (creatorName || 'other players'));
 
-    const canRespond = previewStatus === 'loaded' && previewCards.length > 0 && !isSubmittingResponse;
+    const canRespond = !disabled && previewStatus === 'loaded' && previewCards.length > 0 && !isSubmittingResponse;
     const matchedOption = categoryOptions.find(option => option.value === activePreviewCategory);
     const previewLabel = matchedOption?.label || formatCategoryLabel(activePreviewCategory);
     const previewCount = previewStatus === 'loaded'
@@ -375,13 +383,14 @@ function CategorySelector({
     }, [boardSizeOptions, selectedBoardSize]);
 
     const handleSuggestClick = () => {
-        if (!activePreviewCategory || previewStatus !== 'loaded' || previewCards.length === 0) return;
+        if (disabled || !activePreviewCategory || previewStatus !== 'loaded' || previewCards.length === 0) return;
         const boardSizeToSend = boardSizeOptions.length > 0 ? selectedBoardSize : null;
         setIsModalOpen(false);
         onProposeCategory?.(activePreviewCategory, boardSizeToSend);
     };
 
     const handleRespondClick = async (accept) => {
+        if (disabled) return;
         if (accept && activeProposalKey) {
             setLocalAcceptedProposalKey(activeProposalKey);
         } else if (!accept) {
@@ -407,6 +416,7 @@ function CategorySelector({
     };
 
     const handleWithdrawProposal = () => {
+        if (disabled) return;
         setLocalAcceptedProposalKey('');
         setPreviewCategory(proposedCategory);
         if (typeof onCancelProposal === 'function') {
@@ -512,6 +522,7 @@ function CategorySelector({
                                 type="button"
                                 className="reset-board-btn"
                                 onClick={handleWithdrawProposal}
+                                disabled={disabled}
                             >
                                 Withdraw &amp; Change Category
                             </button>
@@ -613,6 +624,7 @@ function CategorySelector({
                                 type="button"
                                 className={`category-tile ${isSelected ? 'category-tile--selected' : ''}`}
                                 aria-pressed={isSelected}
+                                disabled={disabled}
                                 onClick={() => handleOpenPreviewModal(value)}
                             >
                                 {thumbnailUrl ? (
@@ -639,7 +651,7 @@ function CategorySelector({
                 </div>
             </section>
 
-            {isModalOpen && activePreviewCategory && (
+            {isModalOpen && !disabled && activePreviewCategory && (
                 <div
                     className="category-preview-backdrop"
                     role="dialog"
@@ -709,7 +721,7 @@ function CategorySelector({
                                 type="button"
                                 className="primary-button"
                                 onClick={handleSuggestClick}
-                                disabled={previewStatus !== 'loaded' || previewCards.length === 0}
+                                disabled={disabled || previewStatus !== 'loaded' || previewCards.length === 0}
                             >
                                 Suggest {previewLabel}
                                 {boardSizeOptions.length > 0

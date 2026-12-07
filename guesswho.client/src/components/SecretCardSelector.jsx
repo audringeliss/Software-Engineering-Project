@@ -1,5 +1,4 @@
-
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 
 function SecretCardSelector({
     cards = [],
@@ -13,6 +12,14 @@ function SecretCardSelector({
 }) {
     const [searchQuery, setSearchQuery] = useState('');
     const [stagedCardId, setStagedCardId] = useState(selectedCardId);
+
+    useEffect(() => {
+        if (isLockedIn) {
+            setStagedCardId(selectedCardId);
+        } else {
+            setStagedCardId(selectedCardId ?? null);
+        }
+    }, [selectedCardId, isLockedIn]);
 
     const normalizedCards = useMemo(() => {
         if (!Array.isArray(cards)) return [];
@@ -50,6 +57,14 @@ function SecretCardSelector({
         setStagedCardId(card.id);
         if (typeof onSelectCard === 'function') {
             onSelectCard(card);
+        }
+    };
+
+    const handleClearSelection = () => {
+        if (isLockedIn) return;
+        setStagedCardId(null);
+        if (typeof onSelectCard === 'function') {
+            onSelectCard(null);
         }
     };
 
@@ -169,7 +184,8 @@ function SecretCardSelector({
                             <button
                                 type="button"
                                 className="reset-board-btn"
-                                onClick={() => setStagedCardId(null)}
+                                onClick={handleClearSelection}
+                                disabled={isLockedIn}
                             >
                                 Clear Selection
                             </button>
@@ -177,6 +193,7 @@ function SecretCardSelector({
                                 type="button"
                                 className="primary-button secret-picker__confirm-btn"
                                 onClick={handleConfirmClick}
+                                disabled={isLockedIn}
                             >
                                 Lock In Secret Card
                             </button>
@@ -212,6 +229,7 @@ function SecretCardSelector({
                                 role="option"
                                 aria-selected={Boolean(isSelected)}
                                 title={card.name}
+                                disabled={isLockedIn}
                                 onClick={() => handleCardClick(card)}
                                 className={`secret-card-tile ${isSelected ? 'secret-card-tile--selected' : ''}`}
                             >

@@ -677,14 +677,174 @@
     flex-wrap: wrap;
 }
 
-/* Final Guess Action Button */
+/* Compact Match HUD (Scoreboard + Turn Timer) */
+.match-hud {
+    width: min(100%, 1100px);
+    margin: 0 auto 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.vs-scoreboard {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: stretch;
+    justify-content: center;
+    gap: 12px;
+    background: rgba(15, 24, 39, 0.88);
+    padding: 12px;
+    border-radius: 18px;
+    margin: 0 auto;
+    width: min(100%, 780px);
+    border: 1px solid rgba(146, 170, 214, 0.18);
+    box-shadow: 0 12px 30px rgba(0, 0, 0, 0.32);
+    box-sizing: border-box;
+}
+
+.vs-scoreboard--multi {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    max-width: 780px;
+}
+
+@media (max-width: 560px) {
+    .vs-scoreboard--multi {
+        grid-template-columns: 1fr;
+    }
+}
+
+.vs-player-card {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 6px;
+    min-width: 0;
+    text-align: left;
+    padding: 12px 14px;
+    border-radius: 12px;
+    background: rgba(8, 15, 28, 0.72);
+    border: 1.5px solid rgba(146, 170, 214, 0.14);
+    transition: border-color 0.2s ease, background 0.2s ease, box-shadow 0.2s ease;
+}
+
+.vs-player-card--active {
+    background: rgba(59, 130, 246, 0.16);
+    border-color: #3b82f6;
+    box-shadow: 0 0 0 1px rgba(59, 130, 246, 0.35);
+}
+
+.vs-player-card__top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.vs-player-name {
+    font-size: 1rem;
+    font-weight: 700;
+    color: #f8fafc;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.vs-player-meta {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    font-size: 0.84rem;
+    color: #94a3b8;
+}
+
+.vs-player-score {
+    margin-top: 0;
+    font-size: 0.85rem;
+    color: #7dd3fc;
+}
+
+.vs-card-count {
+    font-variant-numeric: tabular-nums;
+    color: #cbd5e1;
+}
+
+.vs-turn-indicator {
+    flex-shrink: 0;
+    font-size: 0.68rem;
+    font-weight: 800;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: #93c5fd;
+    background: rgba(59, 130, 246, 0.22);
+    border: 1px solid rgba(96, 165, 250, 0.4);
+    padding: 2px 8px;
+    border-radius: 999px;
+    margin-top: 0;
+}
+
+.turn-countdown {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    width: min(100%, 780px);
+    margin: 0 auto;
+    padding: 10px 18px;
+    box-sizing: border-box;
+    border: 1px solid rgba(82, 209, 255, 0.32);
+    border-radius: 14px;
+    color: #c4d9ff;
+    background: rgba(15, 24, 39, 0.92);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+}
+
+.turn-countdown strong {
+    color: #7dd3fc;
+    font-size: 1.35rem;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0.06em;
+}
+
+.turn-countdown--urgent {
+    border-color: rgba(248, 113, 113, 0.65);
+}
+
+.turn-countdown--urgent strong {
+    color: #f87171;
+}
+
+/* Grouped Guess & Peek Action Bar */
+.game-action-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    width: min(100%, 1100px);
+    margin: 0 auto 18px;
+    padding: 12px 16px;
+    border-radius: 18px;
+    border: 1px solid rgba(146, 170, 214, 0.15);
+    background: rgba(15, 24, 39, 0.78);
+    box-sizing: border-box;
+}
+
+.action-cluster {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+}
+
 .guess-btn {
-    padding: 12px 24px;
+    padding: 11px 20px;
     border: none;
-    border-radius: 10px;
+    border-radius: 11px;
     color: #ffffff;
     font: inherit;
-    font-weight: 600;
+    font-size: 0.92rem;
+    font-weight: 700;
     transition: transform 0.2s ease, box-shadow 0.2s ease, opacity 0.2s ease;
 }
 
@@ -705,6 +865,77 @@
     cursor: not-allowed;
     opacity: 0.6;
     box-shadow: none;
+}
+
+.peek-deck-btn {
+    padding: 11px 18px;
+    border-radius: 11px;
+    border: 1px solid rgba(56, 189, 248, 0.45);
+    background: linear-gradient(135deg, rgba(14, 116, 144, 0.88), rgba(30, 58, 138, 0.88));
+    color: #f0f9ff;
+    font: inherit;
+    font-size: 0.92rem;
+    font-weight: 700;
+    cursor: pointer;
+    box-shadow: 0 4px 14px rgba(14, 165, 233, 0.22);
+    transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+}
+
+.peek-deck-btn:hover {
+    transform: translateY(-2px);
+    border-color: #38bdf8;
+    box-shadow: 0 6px 20px rgba(56, 189, 248, 0.4);
+}
+
+/* Turn / Waiting Panel */
+.waiting-panel {
+    text-align: center;
+    padding: 18px 22px;
+}
+
+.waiting-panel__status {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+}
+
+.waiting-panel__dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 999px;
+    background: #52d1ff;
+    box-shadow: 0 0 10px rgba(82, 209, 255, 0.75);
+}
+
+.waiting-panel h2 {
+    margin: 0;
+    font-size: 1.15rem;
+    color: #f4f8ff;
+}
+
+.waiting-panel p {
+    margin: 6px 0 0;
+    color: #9db0cc;
+    font-size: 0.92rem;
+}
+
+/* Keep bottom clearance for fixed chat dock on desktop */
+@media (min-width: 761px) {
+    .game-app {
+        padding-bottom: 104px;
+    }
+}
+
+@media (max-width: 760px) {
+    .game-action-bar {
+        flex-direction: column;
+        align-items: stretch;
+    }
+
+    .action-cluster {
+        justify-content: center;
+    }
 }
 
 /* Floating Pop-Up Notification */
@@ -868,36 +1099,7 @@
     }
 }
 
-/* Action Bar & Opponent Deck Peek Modal */
-.game-action-bar {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: center;
-    gap: 14px;
-    margin: 16px auto;
-    max-width: 1100px;
-}
-
-.peek-deck-btn {
-    padding: 12px 20px;
-    border-radius: 10px;
-    border: 1px solid rgba(56, 189, 248, 0.45);
-    background: linear-gradient(135deg, rgba(14, 116, 144, 0.85), rgba(30, 58, 138, 0.85));
-    color: #f0f9ff;
-    font: inherit;
-    font-weight: 700;
-    cursor: pointer;
-    box-shadow: 0 4px 14px rgba(14, 165, 233, 0.25);
-    transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
-}
-
-.peek-deck-btn:hover {
-    transform: translateY(-2px);
-    border-color: #38bdf8;
-    box-shadow: 0 6px 20px rgba(56, 189, 248, 0.4);
-}
-
+/* Opponent Deck Peek Modal */
 .deck-peek-backdrop {
     position: fixed;
     inset: 0;
@@ -1395,21 +1597,6 @@
     font-weight: 600;
 }
 
-.vs-scoreboard--multi {
-    flex-wrap: wrap;
-    max-width: 960px;
-}
-
-.vs-player-card {
-    min-width: 150px;
-}
-
-.vs-player-score {
-    margin-top: 4px;
-    font-size: 0.9rem;
-    color: #7dd3fc;
-}
-
 .room-banner {
     display: flex;
     align-items: center;
@@ -1803,7 +1990,6 @@
     border: 1px solid rgba(56, 189, 248, 0.35);
 }
 
-/* Automatic tile proportions per column count */
 .category-tiles-grid[data-cols="2"] {
     gap: 20px;
 }
@@ -2854,7 +3040,6 @@
     min-width: 0;
 }
 
-/* Square card images across column modes */
 .card-grid[data-cols="2"] {
     gap: 20px;
 }
@@ -3099,77 +3284,6 @@
     margin: 0;
     color: #9d7e84;
     font-size: 0.7rem;
-}
-
-.vs-scoreboard {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 20px;
-    background: #1e293b;
-    padding: 16px 32px;
-    border-radius: 16px;
-    margin: 20px auto;
-    max-width: 500px;
-    border: 1px solid #334155;
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
-}
-
-.vs-player-card {
-    flex: 1;
-    text-align: center;
-    padding: 12px;
-    border-radius: 10px;
-    background: transparent;
-    border: 2px solid transparent;
-}
-
-.vs-player-card--active {
-    background: rgba(59, 130, 246, 0.2);
-    border: 2px solid #3b82f6;
-}
-
-.vs-player-name {
-    font-size: 1.15rem;
-    font-weight: 700;
-    color: #fff;
-}
-
-.vs-turn-indicator {
-    font-size: 0.75rem;
-    color: #60a5fa;
-    margin-top: 4px;
-}
-
-.turn-countdown {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 16px;
-    width: min(100%, 500px);
-    margin: -6px auto 20px;
-    padding: 12px 20px;
-    box-sizing: border-box;
-    border: 1px solid rgba(82, 209, 255, 0.35);
-    border-radius: 14px;
-    color: #c4d9ff;
-    background: rgba(15, 24, 39, 0.92);
-    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
-}
-
-.turn-countdown strong {
-    color: #7dd3fc;
-    font-size: 1.5rem;
-    font-variant-numeric: tabular-nums;
-    letter-spacing: 0.06em;
-}
-
-.turn-countdown--urgent {
-    border-color: rgba(248, 113, 113, 0.65);
-}
-
-.turn-countdown--urgent strong {
-    color: #f87171;
 }
 
 .vs-divider {

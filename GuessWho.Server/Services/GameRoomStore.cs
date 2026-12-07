@@ -407,18 +407,26 @@ public sealed class GameRoomStore
                 room.Players.Add(seat);
             }
 
-            foreach (var cardId in JsonSerializer.Deserialize<List<string>>(session.CreatorFlippedCardIdsJson)
-                ?? throw new InvalidOperationException($"Room {storedRoom.Code} has invalid creator card state."))
+            var creatorFlips = JsonSerializer.Deserialize<List<string>>(session.CreatorFlippedCardIdsJson)
+                ?? throw new InvalidOperationException($"Room {storedRoom.Code} has invalid creator card state.");
+            foreach (var cardId in creatorFlips)
             {
                 room.CreatorFlippedCardIds.Add(cardId);
-                room.Players.ElementAtOrDefault(0)?.FlippedCardIds.Add(cardId);
+                if (room.Players.ElementAtOrDefault(0) is { } seat0 && seat0.FlippedCardIds.Count == 0)
+                {
+                    seat0.FlippedCardIds.Add(cardId);
+                }
             }
 
-            foreach (var cardId in JsonSerializer.Deserialize<List<string>>(session.JoinerFlippedCardIdsJson)
-                ?? throw new InvalidOperationException($"Room {storedRoom.Code} has invalid joiner card state."))
+            var joinerFlips = JsonSerializer.Deserialize<List<string>>(session.JoinerFlippedCardIdsJson)
+                ?? throw new InvalidOperationException($"Room {storedRoom.Code} has invalid joiner card state.");
+            foreach (var cardId in joinerFlips)
             {
                 room.JoinerFlippedCardIds.Add(cardId);
-                room.Players.ElementAtOrDefault(1)?.FlippedCardIds.Add(cardId);
+                if (room.Players.ElementAtOrDefault(1) is { } seat1 && seat1.FlippedCardIds.Count == 0)
+                {
+                    seat1.FlippedCardIds.Add(cardId);
+                }
             }
 
             var acceptedIds = string.IsNullOrWhiteSpace(session.RematchAcceptedPlayerIdsJson)

@@ -184,7 +184,9 @@ public class RoomsController : ControllerBase
                 return null;
             }
 
-            if (room.Status != "WaitingForCategory" && room.Status != "CategoryProposed")
+            if ((room.Status != "WaitingForCategory" && room.Status != "CategoryProposed") ||
+                !string.IsNullOrWhiteSpace(room.Category) ||
+                room.Board.Count > 0)
             {
                 return null;
             }
@@ -205,7 +207,7 @@ public class RoomsController : ControllerBase
             room.Status = "CategoryProposed";
 
             return BuildRoomStateResponse(room, role, request.PlayerId);
-        }, errorMessage: "Category is required.", returnBadRequestOnNull: true);
+        }, errorMessage: "Category cannot be proposed after a category is locked or outside category selection.", returnBadRequestOnNull: true);
 
         return await BroadcastTurnStateAfterAsync(code, result);
     }
@@ -217,7 +219,10 @@ public class RoomsController : ControllerBase
         if (request.Accept)
         {
             var tempRoom = _roomStore.Find(code);
-            if (!string.IsNullOrWhiteSpace(tempRoom?.ProposedCategory))
+            if (tempRoom?.Status == "CategoryProposed" &&
+                string.IsNullOrWhiteSpace(tempRoom.Category) &&
+                tempRoom.Board.Count == 0 &&
+                !string.IsNullOrWhiteSpace(tempRoom.ProposedCategory))
             {
                 var rawCards = await _cardLoader.GetCategoryCardsAsync(tempRoom.ProposedCategory);
                 categoryCards = rawCards.Select(c => new Card
@@ -235,7 +240,10 @@ public class RoomsController : ControllerBase
         {
             room.SyncLegacySeatFields();
 
-            if (room.Status != "CategoryProposed" || string.IsNullOrWhiteSpace(room.ProposedCategory))
+            if (room.Status != "CategoryProposed" ||
+                !string.IsNullOrWhiteSpace(room.Category) ||
+                room.Board.Count > 0 ||
+                string.IsNullOrWhiteSpace(room.ProposedCategory))
             {
                 return BuildRoomStateResponse(room, role, request.PlayerId);
             }
@@ -314,39 +322,62 @@ public class RoomsController : ControllerBase
     {
         var result = _executor.ExecuteForPlayer<object>(code, request.PlayerId, (room, role) =>
         {
-            if (string.IsNullOrWhiteSpace(request.TargetId) ||
-                !room.Board.Any(c => string.Equals(c.Id, request.TargetId, StringComparison.OrdinalIgnoreCase)))
+            if (!string.Equals(room.Status, "SelectingTarget", StringComparison.OrdinalIgnoreCase))
             {
                 return null;
             }
 
-            var seat = room.GetPlayerById(request.PlayerId) ?? room.GetPlayerByRole(role);
-            if (seat != null)
+            var requestedTargetId = request.TargetId?.Trim();
+            if (string.IsNullOrWhiteSpace(requestedTargetId))
             {
-                seat.TargetCardId = request.TargetId;
+                return null;
             }
 
-            if (seat?.SeatIndex == 0 || role == "creator")
+            var matchedCard = room.Board.FirstOrDefault(c =>
+                string.Equals(c.Id?.Trim(), requestedTargetId, StringComparison.OrdinalIgnoreCase));
+            if (matchedCard is null)
             {
-                room.CreatorTargetCardId = request.TargetId;
+                return null;
             }
-            if (seat?.SeatIndex == 1 || role == "joiner")
+
+            var orderedPlayers = room.GetOrderedPlayers();
+            var seat = orderedPlayers.FirstOrDefault(p =>
+                string.Equals(p.PlayerId, request.PlayerId, StringComparison.OrdinalIgnoreCase))
+                ?? room.GetPlayerById(request.PlayerId)
+                ?? room.GetPlayerByRole(role);
+
+            if (seat is null)
             {
-                room.JoinerTargetCardId = request.TargetId;
+                return null;
+            }
+
+            seat.TargetCardId = matchedCard.Id;
+
+            if (seat.SeatIndex == 0 || string.Equals(seat.Role, "creator", StringComparison.OrdinalIgnoreCase))
+            {
+                room.CreatorTargetCardId = matchedCard.Id;
+            }
+            if (seat.SeatIndex == 1 || string.Equals(seat.Role, "joiner", StringComparison.OrdinalIgnoreCase))
+            {
+                room.JoinerTargetCardId = matchedCard.Id;
             }
 
             room.SyncLegacySeatFields();
 
-            if (room.AllPlayersSelectedTargets() && room.Status != "Playing")
+            var refreshedPlayers = room.GetOrderedPlayers();
+            bool everyoneSelected = refreshedPlayers.Count >= 2 &&
+                                    refreshedPlayers.All(p => !string.IsNullOrWhiteSpace(p.TargetCardId));
+
+            if (everyoneSelected && !string.Equals(room.Status, "Playing", StringComparison.OrdinalIgnoreCase))
             {
-                var firstPlayerId = room.GetOrderedPlayers().FirstOrDefault()?.PlayerId ?? room.CreatorId;
+                var firstPlayerId = refreshedPlayers.First().PlayerId;
                 room.Status = "Playing";
                 room.SetCurrentTurnPlayer(firstPlayerId);
                 room.TurnDeadlineAt = DateTime.UtcNow.AddSeconds(GameRoom.TurnDurationSeconds);
             }
 
             return BuildRoomStateResponse(room, role, request.PlayerId);
-        }, errorMessage: "Invalid target card.", returnBadRequestOnNull: true);
+        }, errorMessage: "Invalid target card or phase.", returnBadRequestOnNull: true);
 
         return await BroadcastTurnStateAfterAsync(code, result);
     }
@@ -667,12 +698,18 @@ public class RoomsController : ControllerBase
             IsFlipped = flippedSet.Contains(c.Id)
         }).ToList();
 
-        string? myTargetId = viewer?.TargetCardId
-            ?? (effectiveRole == "creator" ? room.CreatorTargetCardId : room.JoinerTargetCardId);
+        string? myTargetId = !string.IsNullOrWhiteSpace(viewer?.TargetCardId)
+            ? viewer!.TargetCardId
+            : (effectiveRole == "creator"
+                ? room.CreatorTargetCardId
+                : (effectiveRole == "joiner" ? room.JoinerTargetCardId : null));
 
         var myTargetCard = !string.IsNullOrWhiteSpace(myTargetId)
             ? room.Board.FirstOrDefault(c => string.Equals(c.Id, myTargetId, StringComparison.OrdinalIgnoreCase))
             : null;
+
+        bool allPlayersSelected = orderedPlayers.Count >= 2 &&
+                                orderedPlayers.All(p => !string.IsNullOrWhiteSpace(p.TargetCardId));
 
         var opponentTargets = otherPlayers
             .Where(opp => room.Status == "GameOver" || (viewer != null && viewer.GuessedTargetPlayerIds.Contains(opp.PlayerId)))
@@ -687,7 +724,15 @@ public class RoomsController : ControllerBase
             })
             .ToList();
 
-        var opponentTargetCard = opponentTargets.FirstOrDefault()?.TargetCard;
+        var opponentTargetCard =
+            opponentTargets.FirstOrDefault(t =>
+                !string.IsNullOrWhiteSpace(room.WinnerPlayerId) &&
+                string.Equals(t.PlayerId, room.WinnerPlayerId, StringComparison.OrdinalIgnoreCase))?.TargetCard
+            ?? opponentTargets.FirstOrDefault(t =>
+                !string.IsNullOrWhiteSpace(room.LastWrongGuessTargetPlayerId) &&
+                string.Equals(t.PlayerId, room.LastWrongGuessTargetPlayerId, StringComparison.OrdinalIgnoreCase))?.TargetCard
+            ?? opponentTargets.FirstOrDefault()?.TargetCard;
+
         var opponentGuessTargetCard = room.Status == "GameOver" ? myTargetCard : null;
 
         var winnerPlayer = room.GetPlayerById(room.WinnerPlayerId) ?? room.GetPlayerByRole(room.WinnerRole);
@@ -751,8 +796,8 @@ public class RoomsController : ControllerBase
             Role = effectiveRole,
             PlayerId = viewer?.PlayerId ?? viewerPlayerId,
             MyScore = viewer?.Score ?? 0,
-            HasSelectedTarget = myTargetId != null,
-            BothTargetsSelected = room.AllPlayersSelectedTargets(),
+            HasSelectedTarget = !string.IsNullOrWhiteSpace(myTargetId),
+            BothTargetsSelected = allPlayersSelected,
             MyTargetCard = myTargetCard,
             OpponentTargetCard = opponentTargetCard,
             OpponentGuessTargetCard = opponentGuessTargetCard,

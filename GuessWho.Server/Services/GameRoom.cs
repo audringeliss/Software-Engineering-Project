@@ -164,7 +164,7 @@ public sealed class GameRoom
             {
                 foreach (var id in CreatorFlippedCardIds) seat0.FlippedCardIds.Add(id);
             }
-            else
+            else if (seat0.FlippedCardIds.Count > 0 || CreatorFlippedCardIds.Count > 0)
             {
                 CreatorFlippedCardIds.Clear();
                 foreach (var id in seat0.FlippedCardIds) CreatorFlippedCardIds.Add(id);
@@ -177,7 +177,7 @@ public sealed class GameRoom
             {
                 foreach (var id in JoinerFlippedCardIds) seat1.FlippedCardIds.Add(id);
             }
-            else
+            else if (seat1.FlippedCardIds.Count > 0 || JoinerFlippedCardIds.Count > 0)
             {
                 JoinerFlippedCardIds.Clear();
                 foreach (var id in seat1.FlippedCardIds) JoinerFlippedCardIds.Add(id);

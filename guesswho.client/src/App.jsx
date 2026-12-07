@@ -15,6 +15,19 @@ const POPUP_DURATION_MS = 8000;
 const WRONG_GUESS_POPUP_MS = 5000;
 const MAX_TURN_SECONDS = 60;
 
+const PHASE_ORDER = {
+    WaitingForPlayer: 0,
+    WaitingForCategory: 1,
+    CategoryProposed: 2,
+    SelectingTarget: 3,
+    Playing: 4,
+    GameOver: 5,
+};
+
+function getPhaseRank(status) {
+    return Object.prototype.hasOwnProperty.call(PHASE_ORDER, status) ? PHASE_ORDER[status] : -1;
+}
+
 class ErrorBoundary extends Component {
     constructor(props) {
         super(props);
@@ -120,25 +133,30 @@ function GuessWhoContent() {
     const [questionInput, setQuestionInput] = useState('');
     const [gameError, setGameError] = useState('');
     const [wrongGuessPopup, setWrongGuessPopup] = useState(null);
+    const [correctGuessPopup, setCorrectGuessPopup] = useState(null);
     const [isSubmitting, setIsSubmitting] = useState(false);
     const [showGuessModal, setShowGuessModal] = useState(false);
     const [showOpponentDeckModal, setShowOpponentDeckModal] = useState(false);
     const [answerPopup, setAnswerPopup] = useState(null);
     const [copiedRoomCode, setCopiedRoomCode] = useState(false);
     const roomStateVersion = useRef(0);
+    const latestRoomStateRef = useRef(null);
     const lastRoundNumberRef = useRef(null);
     const prevMyHistoryCountRef = useRef(0);
     const lastSeenWrongGuessIdRef = useRef(null);
+    const prevMyScoreRef = useRef(0);
     const pendingWrongGuessCardRef = useRef(null);
 
     const resetForNewRound = (state) => {
         const roundNumber = state?.roundNumber;
-        if (typeof roundNumber !== 'number') return;
+        if (typeof roundNumber !== 'number') return false;
 
         const previousRound = lastRoundNumberRef.current;
         lastRoundNumberRef.current = roundNumber;
-        if (previousRound === null || roundNumber <= previousRound) return;
+        if (previousRound === null || roundNumber <= previousRound) return false;
 
+        setSelectedCategory('');
+        setCards([]);
         setSelectedTargetId(null);
         setSelectedQuestionTargetId('');
         setSelectedGuessTargetId('');
@@ -149,9 +167,65 @@ function GuessWhoContent() {
         setShowOpponentDeckModal(false);
         setAnswerPopup(null);
         setWrongGuessPopup(null);
+        setCorrectGuessPopup(null);
         prevMyHistoryCountRef.current = 0;
         lastSeenWrongGuessIdRef.current = null;
+        prevMyScoreRef.current = 0;
         pendingWrongGuessCardRef.current = null;
+        return true;
+    };
+
+    const isStaleSnapshot = (incomingState) => {
+        const current = latestRoomStateRef.current;
+        if (!current || !incomingState) return false;
+
+        const currentRound = typeof current.roundNumber === 'number' ? current.roundNumber : 1;
+        const incomingRound = typeof incomingState.roundNumber === 'number' ? incomingState.roundNumber : currentRound;
+
+        if (incomingRound < currentRound) return true;
+        if (incomingRound > currentRound) return false;
+
+        const currentRank = getPhaseRank(current.status);
+        const incomingRank = getPhaseRank(incomingState.status);
+        if (currentRank >= getPhaseRank('SelectingTarget') && incomingRank < currentRank) {
+            return true;
+        }
+
+        if (current.hasSelectedTarget && !incomingState.hasSelectedTarget) {
+            return true;
+        }
+
+        return false;
+    };
+
+    const commitRoomState = (state, bumpVersion = false) => {
+        if (!state || typeof state !== 'object') return;
+        const isNewRound = resetForNewRound(state);
+        if (!isNewRound && isStaleSnapshot(state)) {
+            return;
+        }
+
+        if (bumpVersion) {
+            roomStateVersion.current += 1;
+        }
+        latestRoomStateRef.current = state;
+        setRoomState(state);
+
+        if (state.status !== 'SelectingTarget' && !state.hasSelectedTarget) {
+            setSelectedTargetId(null);
+        } else if (state.hasSelectedTarget) {
+            const confirmedId = state.myTargetCard?.id ?? state.myTargetCard?.Id ?? null;
+            if (confirmedId !== null && confirmedId !== undefined) {
+                setSelectedTargetId(String(confirmedId));
+            }
+        }
+
+        if (state.category) {
+            setSelectedCategory(state.category);
+        }
+        if (Array.isArray(state.board) && state.board.length > 0) {
+            setCards(normalizeCards(state.board));
+        }
     };
 
     useEffect(() => {
@@ -227,13 +301,7 @@ function GuessWhoContent() {
                 const state = await res.json();
                 if (!isActive || requestedVersion !== roomStateVersion.current) return;
 
-                resetForNewRound(state);
-                setRoomState(state);
-                if (state?.category) setSelectedCategory(state.category);
-                if (Array.isArray(state?.board) && state.board.length > 0) {
-                    setCards(normalizeCards(state.board));
-                }
-
+                commitRoomState(state, false);
                 setGameError('');
             } catch (err) {
                 if (isActive) {
@@ -262,6 +330,29 @@ function GuessWhoContent() {
         if (fallbackRole === 'joiner') return roomState?.joinerName || 'Player 2';
         return 'Opponent';
     };
+
+    const currentMyScore = Number(roomState?.myScore ?? 0);
+    useEffect(() => {
+        if (!activeRoomSession) {
+            prevMyScoreRef.current = 0;
+            setCorrectGuessPopup(null);
+            return;
+        }
+        if (currentMyScore > prevMyScoreRef.current && roomState?.status === 'Playing') {
+            setCorrectGuessPopup({
+                id: Date.now(),
+                title: 'Correct guess! +1 point',
+                subtitle: 'Turn passed to the next player.',
+            });
+        }
+        prevMyScoreRef.current = currentMyScore;
+    }, [activeRoomSession, currentMyScore, roomState?.status]);
+
+    useEffect(() => {
+        if (!correctGuessPopup) return;
+        const timer = window.setTimeout(() => setCorrectGuessPopup(null), WRONG_GUESS_POPUP_MS);
+        return () => window.clearTimeout(timer);
+    }, [correctGuessPopup]);
 
     useEffect(() => {
         const wrongGuessId = roomState?.lastWrongGuessId ?? roomState?.LastWrongGuessId ?? null;
@@ -375,20 +466,18 @@ function GuessWhoContent() {
 
     const applyRoomState = (state) => {
         if (!state || typeof state !== 'object') return;
-        resetForNewRound(state);
-        roomStateVersion.current += 1;
-        setRoomState(state);
         setGameError('');
-        if (state.category) setSelectedCategory(state.category);
-        if (Array.isArray(state.board)) setCards(normalizeCards(state.board));
+        commitRoomState(state, true);
     };
 
     const enterRoom = (membership) => {
         const session = { ...membership, playerName: currentUser };
         roomStateVersion.current += 1;
+        latestRoomStateRef.current = null;
         lastRoundNumberRef.current = null;
         prevMyHistoryCountRef.current = 0;
         lastSeenWrongGuessIdRef.current = null;
+        prevMyScoreRef.current = 0;
         pendingWrongGuessCardRef.current = null;
         localStorage.setItem(ROOM_SESSION_KEY, JSON.stringify(session));
         setRoomSession(session);
@@ -404,14 +493,17 @@ function GuessWhoContent() {
         setShowOpponentDeckModal(false);
         setAnswerPopup(null);
         setWrongGuessPopup(null);
+        setCorrectGuessPopup(null);
         setGameError('');
     };
 
     const leaveRoom = () => {
         roomStateVersion.current += 1;
+        latestRoomStateRef.current = null;
         lastRoundNumberRef.current = null;
         prevMyHistoryCountRef.current = 0;
         lastSeenWrongGuessIdRef.current = null;
+        prevMyScoreRef.current = 0;
         pendingWrongGuessCardRef.current = null;
         localStorage.removeItem(ROOM_SESSION_KEY);
         setRoomSession(null);
@@ -428,6 +520,7 @@ function GuessWhoContent() {
         setShowOpponentDeckModal(false);
         setAnswerPopup(null);
         setWrongGuessPopup(null);
+        setCorrectGuessPopup(null);
         setGameError('');
     };
 
@@ -477,6 +570,10 @@ function GuessWhoContent() {
 
     const handleProposeCategory = async (category, boardSize = null) => {
         if (!activeRoomSession) return;
+        const st = roomState?.status;
+        if ((st !== 'WaitingForCategory' && st !== 'CategoryProposed') || roomState?.category) {
+            return;
+        }
         try {
             const res = await fetch(`/api/rooms/${encodeURIComponent(activeRoomSession.roomCode)}/category/propose`, {
                 method: 'POST',
@@ -496,6 +593,10 @@ function GuessWhoContent() {
 
     const handleRespondCategory = async (accept) => {
         if (!activeRoomSession) return;
+        const st = roomState?.status;
+        if (st !== 'CategoryProposed' || roomState?.category) {
+            return;
+        }
         try {
             const res = await fetch(`/api/rooms/${encodeURIComponent(activeRoomSession.roomCode)}/category/respond`, {
                 method: 'POST',
@@ -511,8 +612,18 @@ function GuessWhoContent() {
 
     const handleConfirmSecretCard = async (card) => {
         const targetIdToSend = card?.id ?? selectedTargetId;
-        if (!targetIdToSend || !activeRoomSession || !selectedCategory) return;
-        setSelectedTargetId(targetIdToSend);
+        const activeCat = roomState?.category || selectedCategory;
+        if (
+            !targetIdToSend ||
+            !activeRoomSession ||
+            !activeCat ||
+            roomState?.status !== 'SelectingTarget' ||
+            roomState?.hasSelectedTarget ||
+            isSubmitting
+        ) {
+            return;
+        }
+        setSelectedTargetId(String(targetIdToSend));
         setIsSubmitting(true);
         try {
             const res = await fetch(`/api/rooms/${encodeURIComponent(activeRoomSession.roomCode)}/select-target`, {
@@ -520,8 +631,8 @@ function GuessWhoContent() {
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
                     playerId: activeRoomSession.playerId,
-                    category: selectedCategory,
-                    targetId: targetIdToSend,
+                    category: activeCat,
+                    targetId: String(targetIdToSend),
                 }),
             });
             if (!res.ok) throw new Error(await res.text());
@@ -681,13 +792,15 @@ function GuessWhoContent() {
     }
 
     const safeCards = Array.isArray(cards) ? cards : [];
-    const isGameOver = roomState?.status === 'GameOver';
-    const isPlaying = roomState?.status === 'Playing';
-    const isPickingTarget = roomState?.status === 'SelectingTarget';
+    const roomStatus = roomState?.status;
+    const isGameOver = roomStatus === 'GameOver';
+    const isPlaying = roomStatus === 'Playing';
+    const isPickingTarget = roomStatus === 'SelectingTarget';
     const isPickingCategory =
         !isGameOver &&
-        roomState?.status !== 'WaitingForPlayer' &&
-        (!selectedCategory || roomState?.status === 'WaitingForCategory' || roomState?.status === 'CategoryProposed');
+        !isPickingTarget &&
+        !isPlaying &&
+        (roomStatus === 'WaitingForCategory' || roomStatus === 'CategoryProposed');
     const canShowRoomChat =
         Boolean(activeRoomSession) &&
         !isGameOver &&
@@ -720,11 +833,18 @@ function GuessWhoContent() {
         !pendingTargetId || String(pendingTargetId).toLowerCase() === String(myPlayerId).toLowerCase()
     );
 
+    const meSeat = players.find(
+        p => String(p?.playerId ?? p?.PlayerId ?? '').toLowerCase() === String(myPlayerId).toLowerCase()
+    );
+    const myGuessedIds = new Set((meSeat?.guessedTargetPlayerIds ?? meSeat?.GuessedTargetPlayerIds ?? []).map(String));
+    const hasRemainingGuessTargets = opponents.some(o => !myGuessedIds.has(String(o?.playerId ?? o?.PlayerId ?? '')));
+
     const canMakeGuess =
         isPlaying &&
         !isGameOver &&
         isMyTurn &&
-        !roomState?.pendingQuestion;
+        !roomState?.pendingQuestion &&
+        hasRemainingGuessTargets;
 
     const activeTurnName = getPlayerNameById(currentTurnPlayerId, currentTurnRole);
     const pendingTargetName = getPlayerNameById(pendingTargetId);
@@ -743,9 +863,6 @@ function GuessWhoContent() {
             : `${activeTurnName}'s turn: ask or guess`;
 
     const totalCardsCount = roomState?.boardSize ?? roomState?.totalCardsCount ?? safeCards.length;
-    const meSeat = players.find(
-        p => String(p?.playerId ?? p?.PlayerId ?? '').toLowerCase() === String(myPlayerId).toLowerCase()
-    );
     const myOpenCount = meSeat?.openCardsCount ?? meSeat?.OpenCardsCount ?? (
         myRole === 'creator'
             ? (roomState?.creatorOpenCardsCount ?? totalCardsCount)
@@ -802,16 +919,64 @@ function GuessWhoContent() {
         ?? null;
     const myChosenName = rawMyTarget?.name ?? rawMyTarget?.Name ?? '';
     const myChosenImage = rawMyTarget?.imageUrl ?? rawMyTarget?.ImageUrl ?? '';
-    const lockedTargetId = hasSelectedTarget
-        ? (rawMyTarget?.id ?? rawMyTarget?.Id ?? selectedTargetId)
+    const serverMyTargetId = rawMyTarget?.id ?? rawMyTarget?.Id ?? null;
+    const effectiveSelectedTargetId = hasSelectedTarget
+        ? (serverMyTargetId ?? selectedTargetId)
         : selectedTargetId;
 
     const targetPlayerCount = roomState?.targetPlayerCount ?? roomState?.TargetPlayerCount ?? 2;
     const isHost = Boolean(meSeat?.isHost ?? meSeat?.IsHost ?? myRole === 'creator');
     const canStartEarly = isHost && players.length >= 2 && players.length < targetPlayerCount;
 
+    const scoreboardPlayers = players.length > 0
+        ? players
+        : [
+            { playerId: 'p1', name: roomState?.creatorName || 'Player 1', score: 0, openCardsCount: roomState?.creatorOpenCardsCount ?? 0, isCurrentTurn: currentTurnRole === 'creator' },
+            { playerId: 'p2', name: roomState?.joinerName || 'Player 2', score: 0, openCardsCount: roomState?.joinerOpenCardsCount ?? 0, isCurrentTurn: currentTurnRole === 'joiner' },
+        ];
+
     return (
         <div className="game-app">
+            {correctGuessPopup && (
+                <div
+                    key={correctGuessPopup.id}
+                    className="answer-popup answer-popup--true"
+                    role="alertdialog"
+                    aria-live="assertive"
+                >
+                    <div className="answer-popup__header">
+                        <span className="answer-popup__tag">POINT SCORED</span>
+                        <button
+                            type="button"
+                            className="answer-popup__close"
+                            onClick={() => setCorrectGuessPopup(null)}
+                            aria-label="Close correct guess pop-up"
+                        >
+                            ✕
+                        </button>
+                    </div>
+                    <div className="answer-popup__body">
+                        <span className="answer-popup__verdict">+1 PT</span>
+                        <div className="answer-popup__details">
+                            <strong>{correctGuessPopup.title}</strong>
+                            <p>{correctGuessPopup.subtitle}</p>
+                        </div>
+                    </div>
+                    <div className="answer-popup__footer">
+                        <button
+                            type="button"
+                            className="answer-popup__ack"
+                            onClick={() => setCorrectGuessPopup(null)}
+                        >
+                            Got it
+                        </button>
+                    </div>
+                    <div className="answer-popup__progress-track" aria-hidden="true">
+                        <div className="answer-popup__progress-bar wrong-guess-popup__progress-bar" />
+                    </div>
+                </div>
+            )}
+
             {wrongGuessPopup && (
                 <div
                     key={wrongGuessPopup.id}
@@ -938,42 +1103,43 @@ function GuessWhoContent() {
             </div>
 
             {isPlaying ? (
-                <div className="vs-scoreboard vs-scoreboard--multi">
-                    {(players.length > 0 ? players : [
-                        { playerId: 'p1', name: roomState?.creatorName || 'Player 1', score: 0, openCardsCount: roomState?.creatorOpenCardsCount ?? 0, isCurrentTurn: currentTurnRole === 'creator' },
-                        { playerId: 'p2', name: roomState?.joinerName || 'Player 2', score: 0, openCardsCount: roomState?.joinerOpenCardsCount ?? 0, isCurrentTurn: currentTurnRole === 'joiner' },
-                    ]).map((player, idx) => {
-                        const pid = String(player?.playerId ?? player?.PlayerId ?? idx);
-                        const pname = player?.name ?? player?.Name ?? `Player ${idx + 1}`;
-                        const pscore = player?.score ?? player?.Score ?? 0;
-                        const popen = player?.openCardsCount ?? player?.OpenCardsCount ?? 0;
-                        const isActiveSeat = Boolean(player?.isCurrentTurn ?? player?.IsCurrentTurn);
-                        const isMeSeat = myPlayerId && pid.toLowerCase() === String(myPlayerId).toLowerCase();
+                <section className="match-hud" aria-label="Match status">
+                    <div className="vs-scoreboard vs-scoreboard--multi">
+                        {scoreboardPlayers.map((player, idx) => {
+                            const pid = String(player?.playerId ?? player?.PlayerId ?? idx);
+                            const pname = player?.name ?? player?.Name ?? `Player ${idx + 1}`;
+                            const pscore = player?.score ?? player?.Score ?? 0;
+                            const popen = player?.openCardsCount ?? player?.OpenCardsCount ?? 0;
+                            const isActiveSeat = Boolean(player?.isCurrentTurn ?? player?.IsCurrentTurn);
+                            const isMeSeat = myPlayerId && pid.toLowerCase() === String(myPlayerId).toLowerCase();
 
-                        return (
-                            <div
-                                key={pid}
-                                className={`vs-player-card ${isActiveSeat ? 'vs-player-card--active' : ''}`}
-                            >
-                                <div className="vs-player-name">
-                                    {pname} {isMeSeat ? '(You)' : ''}
+                            return (
+                                <div
+                                    key={pid}
+                                    className={`vs-player-card ${isActiveSeat ? 'vs-player-card--active' : ''}`}
+                                >
+                                    <div className="vs-player-card__top">
+                                        <span className="vs-player-name">
+                                            {pname} {isMeSeat ? '(You)' : ''}
+                                        </span>
+                                        {isActiveSeat && <span className="vs-turn-indicator">Active Turn</span>}
+                                    </div>
+                                    <div className="vs-player-meta">
+                                        <span className="vs-player-score">Score: <strong>{pscore}</strong></span>
+                                        <span className="vs-card-count">{popen} / {totalCardsCount} open</span>
+                                    </div>
                                 </div>
-                                <div className="vs-player-score">Score: <strong>{pscore}</strong></div>
-                                <div className="vs-card-count">{popen} / {totalCardsCount} cards</div>
-                                {isActiveSeat && <div className="vs-turn-indicator">Active Turn</div>}
-                            </div>
-                        );
-                    })}
-                </div>
+                            );
+                        })}
+                    </div>
+
+                    <TurnCountdown
+                        deadlineAt={roomState?.turnDeadlineAt}
+                        label={turnCountdownLabel}
+                    />
+                </section>
             ) : (
                 <header className="game-header"><h1 className="game-title">GUESS WHO?</h1></header>
-            )}
-
-            {isPlaying && (
-                <TurnCountdown
-                    deadlineAt={roomState?.turnDeadlineAt}
-                    label={turnCountdownLabel}
-                />
             )}
 
             {gameError && <p className="game-error" role="alert">{gameError}</p>}
@@ -1090,20 +1256,26 @@ function GuessWhoContent() {
                 </section>
             ) : !activeRoomSession ? (
                 <RoomLobby playerName={currentUser} onRoomReady={enterRoom} />
-            ) : roomState?.status === 'WaitingForPlayer' ? (
+            ) : !roomStatus || roomStatus === 'WaitingForPlayer' ? (
                 <section className="panel room-waiting">
-                    <h2>Waiting for players ({players.length} / {targetPlayerCount})</h2>
+                    <h2>
+                        {!roomStatus
+                            ? 'Syncing room state...'
+                            : `Waiting for players (${players.length} / ${targetPlayerCount})`}
+                    </h2>
                     <p>
                         Share room code:
                         <strong className="room-waiting__code">{activeRoomSession.roomCode}</strong>
                     </p>
-                    <ul className="room-waiting__roster">
-                        {players.map((p, idx) => (
-                            <li key={p?.playerId ?? p?.PlayerId ?? idx}>
-                                {p?.name ?? p?.Name ?? `Player ${idx + 1}`} {(p?.isHost ?? p?.IsHost) ? '(Host)' : ''}
-                            </li>
-                        ))}
-                    </ul>
+                    {players.length > 0 && (
+                        <ul className="room-waiting__roster">
+                            {players.map((p, idx) => (
+                                <li key={p?.playerId ?? p?.PlayerId ?? idx}>
+                                    {p?.name ?? p?.Name ?? `Player ${idx + 1}`} {(p?.isHost ?? p?.IsHost) ? '(Host)' : ''}
+                                </li>
+                            ))}
+                        </ul>
+                    )}
                     <div className="room-waiting__actions">
                         <button
                             type="button"
@@ -1124,7 +1296,7 @@ function GuessWhoContent() {
                         )}
                     </div>
                 </section>
-            ) : !selectedCategory || roomState?.status === 'WaitingForCategory' || roomState?.status === 'CategoryProposed' ? (
+            ) : isPickingCategory ? (
                 <CategorySelector
                     categories={categories}
                     proposedCategory={roomState?.proposedCategory ?? roomState?.ProposedCategory}
@@ -1140,77 +1312,98 @@ function GuessWhoContent() {
                     myRole={myRole}
                     creatorName={roomState?.creatorName ?? roomState?.CreatorName}
                     joinerName={opponentsLabel || roomState?.joinerName || roomState?.JoinerName}
+                    disabled={Boolean(roomState?.category)}
                     onProposeCategory={handleProposeCategory}
                     onRespondCategory={handleRespondCategory}
                 />
-            ) : !isPlaying ? (
+            ) : isPickingTarget ? (
                 <SecretCardSelector
                     cards={safeCards}
                     categoryLabel={`${selectedCategory} (${totalCardsCount} shuffled cards)`}
-                    selectedCardId={lockedTargetId}
+                    selectedCardId={effectiveSelectedTargetId}
                     isLockedIn={hasSelectedTarget || isSubmitting}
                     opponentName={opponentsLabel || 'Opponents'}
-                    onSelectCard={(card) => setSelectedTargetId(card.id)}
+                    onSelectCard={(card) => {
+                        if (!hasSelectedTarget && !isSubmitting) {
+                            setSelectedTargetId(card ? String(card.id) : null);
+                        }
+                    }}
                     onConfirmSecretCard={handleConfirmSecretCard}
                 />
+            ) : !isPlaying ? (
+                <section className="panel waiting-panel">
+                    <h2>Syncing room phase ({roomStatus})...</h2>
+                    <p>Waiting for the latest room state.</p>
+                </section>
             ) : (
                 <>
                     <div className="game-action-bar">
-                        {opponents.length > 1 && (
-                            <label className="target-picker-inline">
-                                <span>Guess Target:</span>
-                                <select
-                                    value={selectedGuessTargetId}
-                                    onChange={(e) => setSelectedGuessTargetId(e.target.value)}
-                                >
-                                    {opponents.map(o => {
-                                        const oid = String(o?.playerId ?? o?.PlayerId ?? '');
-                                        const oname = o?.name ?? o?.Name ?? 'Opponent';
-                                        const guessedIds = new Set((meSeat?.guessedTargetPlayerIds ?? meSeat?.GuessedTargetPlayerIds ?? []).map(String));
-                                        const isSolved = guessedIds.has(oid);
-                                        return (
-                                            <option key={oid} value={oid} disabled={isSolved}>
-                                                {oname} {isSolved ? '(Guessed)' : ''}
-                                            </option>
-                                        );
-                                    })}
-                                </select>
-                            </label>
-                        )}
+                        <div className="action-cluster action-cluster--guess">
+                            {opponents.length > 1 && canMakeGuess && (
+                                <label className="target-picker-inline" htmlFor="guess-target-select">
+                                    <span>Target:</span>
+                                    <select
+                                        id="guess-target-select"
+                                        value={selectedGuessTargetId}
+                                        onChange={(e) => setSelectedGuessTargetId(e.target.value)}
+                                    >
+                                        {opponents.map(o => {
+                                            const oid = String(o?.playerId ?? o?.PlayerId ?? '');
+                                            const oname = o?.name ?? o?.Name ?? 'Opponent';
+                                            const isSolved = myGuessedIds.has(oid);
+                                            return (
+                                                <option key={oid} value={oid} disabled={isSolved}>
+                                                    {oname} {isSolved ? '(Guessed)' : ''}
+                                                </option>
+                                            );
+                                        })}
+                                    </select>
+                                </label>
+                            )}
 
-                        <button
-                            type="button"
-                            disabled={!canMakeGuess || isSubmitting}
-                            onClick={() => setShowGuessModal(true)}
-                            title={canMakeGuess ? 'Make your final character guess' : 'You can only guess on your turn'}
-                            className={`guess-btn ${canMakeGuess ? 'guess-btn--active' : 'guess-btn--locked'}`}
-                        >
-                            {canMakeGuess ? 'Make a Final Guess!' : 'Guess Locked (Not Your Turn)'}
-                        </button>
+                            <button
+                                type="button"
+                                disabled={!canMakeGuess || isSubmitting}
+                                onClick={() => setShowGuessModal(true)}
+                                title={canMakeGuess ? 'Make your final character guess' : 'You can only guess on your turn'}
+                                className={`guess-btn ${canMakeGuess ? 'guess-btn--active' : 'guess-btn--locked'}`}
+                            >
+                                {canMakeGuess
+                                    ? opponents.length > 1
+                                        ? `Guess ${selectedGuessTargetName}`
+                                        : 'Make a Final Guess!'
+                                    : !hasRemainingGuessTargets
+                                        ? 'All Targets Guessed'
+                                        : 'Guess Locked'}
+                            </button>
+                        </div>
 
-                        {opponents.length > 1 && (
-                            <label className="target-picker-inline">
-                                <span>Peek Deck:</span>
-                                <select
-                                    value={peekTargetPlayerId}
-                                    onChange={(e) => setPeekTargetPlayerId(e.target.value)}
-                                >
-                                    {opponents.map(o => {
-                                        const oid = String(o?.playerId ?? o?.PlayerId ?? '');
-                                        const oname = o?.name ?? o?.Name ?? 'Opponent';
-                                        return <option key={oid} value={oid}>{oname}</option>;
-                                    })}
-                                </select>
-                            </label>
-                        )}
+                        <div className="action-cluster action-cluster--peek">
+                            {opponents.length > 1 && (
+                                <label className="target-picker-inline" htmlFor="peek-target-select">
+                                    <span>Peek:</span>
+                                    <select
+                                        id="peek-target-select"
+                                        value={peekTargetPlayerId}
+                                        onChange={(e) => setPeekTargetPlayerId(e.target.value)}
+                                    >
+                                        {opponents.map(o => {
+                                            const oid = String(o?.playerId ?? o?.PlayerId ?? '');
+                                            const oname = o?.name ?? o?.Name ?? 'Opponent';
+                                            return <option key={oid} value={oid}>{oname}</option>;
+                                        })}
+                                    </select>
+                                </label>
+                            )}
 
-                        <button
-                            type="button"
-                            className="peek-deck-btn"
-                            onClick={() => setShowOpponentDeckModal(true)}
-                        >
-                            Peek {peekOpponentName}&apos;s Deck ({peekOpponentOpenCount}/{totalCardsCount})
-                        </button>
+                            <button
+                                type="button"
+                                className="peek-deck-btn"
+                                onClick={() => setShowOpponentDeckModal(true)}
+                            >
+                                Peek {peekOpponentName}&apos;s Deck ({peekOpponentOpenCount}/{totalCardsCount})
+                            </button>
+                        </div>
                     </div>
 
                     {showOpponentDeckModal && (
@@ -1262,25 +1455,25 @@ function GuessWhoContent() {
                         />
                     )}
 
-                    {isMyTurn && !roomState?.pendingQuestion && opponents.length > 1 && (
-                        <div className="question-target-bar">
-                            <label htmlFor="question-target-select">Ask question to:</label>
-                            <select
-                                id="question-target-select"
-                                value={selectedQuestionTargetId}
-                                onChange={(e) => setSelectedQuestionTargetId(e.target.value)}
-                            >
-                                {opponents.map(o => {
-                                    const oid = String(o?.playerId ?? o?.PlayerId ?? '');
-                                    const oname = o?.name ?? o?.Name ?? 'Opponent';
-                                    return <option key={oid} value={oid}>{oname}</option>;
-                                })}
-                            </select>
-                        </div>
-                    )}
-
                     {(isMyTurn && !roomState?.pendingQuestion) || isMyPendingAnswer ? (
                         <div className="panel-container">
+                            {isMyTurn && !roomState?.pendingQuestion && opponents.length > 1 && (
+                                <div className="question-target-bar">
+                                    <label htmlFor="question-target-select">Ask question to:</label>
+                                    <select
+                                        id="question-target-select"
+                                        value={selectedQuestionTargetId}
+                                        onChange={(e) => setSelectedQuestionTargetId(e.target.value)}
+                                    >
+                                        {opponents.map(o => {
+                                            const oid = String(o?.playerId ?? o?.PlayerId ?? '');
+                                            const oname = o?.name ?? o?.Name ?? 'Opponent';
+                                            return <option key={oid} value={oid}>{oname}</option>;
+                                        })}
+                                    </select>
+                                </div>
+                            )}
+
                             <QuestionPanel
                                 questionInput={questionInput}
                                 pendingQuestion={roomState?.pendingQuestion}
@@ -1296,7 +1489,10 @@ function GuessWhoContent() {
                         </div>
                     ) : (
                         <section className="panel waiting-panel">
-                            <h2>{isMyTurn ? 'Waiting for Answer' : `${activeTurnName}'s Turn`}</h2>
+                            <div className="waiting-panel__status">
+                                <span className="waiting-panel__dot" aria-hidden="true" />
+                                <h2>{isMyTurn ? 'Waiting for Answer' : `${activeTurnName}'s Turn`}</h2>
+                            </div>
                             <p>
                                 {roomState?.pendingQuestion && iAskedPending
                                     ? `Waiting for ${pendingTargetName || 'opponent'} to answer: "${roomState.pendingQuestion}"`
