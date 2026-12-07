@@ -1,3 +1,4 @@
+
 import { useMemo, useState } from 'react';
 
 function SecretCardSelector({
@@ -68,32 +69,35 @@ function SecretCardSelector({
     if (isLockedIn && activeCard) {
         return (
             <section className="panel secret-picker secret-picker--locked" aria-live="polite">
-                <div className="secret-picker__locked-banner">
-                    <div>
-                        <span className="secret-picker__badge secret-picker__badge--locked">
-                            SECRET CARD LOCKED IN
-                        </span>
-                        <h2>Your Secret Card: {activeCard.name}</h2>
-                        <p>
-                            {opponentName} won&apos;t see this pick. Waiting for {opponentName} to finish choosing their secret card...
-                        </p>
-                    </div>
+                <div className="secret-locked-view">
+                    <span className="secret-picker__badge secret-picker__badge--locked">
+                        SECRET CARD LOCKED IN
+                    </span>
+                    <h2>Your Secret Card: {activeCard.name}</h2>
+                    <p>
+                        {opponentName} won&apos;t see this pick. Waiting for {opponentName} to finish choosing their secret card...
+                    </p>
 
-                    <article className="secret-card-tile secret-card-tile--selected secret-card-tile--featured" title={activeCard.name}>
+                    <article
+                        className="secret-card-tile secret-card-tile--selected secret-locked-square"
+                        title={activeCard.name}
+                    >
                         <span className="secret-card-tile__tag">SECRET</span>
-                        {activeCard.imageUrl ? (
-                            <img
-                                src={activeCard.imageUrl}
-                                alt={activeCard.name}
-                                className="secret-card-tile__img"
-                                loading="lazy"
-                                onError={(e) => {
-                                    e.currentTarget.style.display = 'none';
-                                }}
-                            />
-                        ) : (
-                            <div className="secret-card-tile__placeholder" aria-hidden="true">?</div>
-                        )}
+                        <div className="secret-locked-square__media">
+                            {activeCard.imageUrl ? (
+                                <img
+                                    src={activeCard.imageUrl}
+                                    alt={activeCard.name}
+                                    className="secret-locked-square__img"
+                                    loading="lazy"
+                                    onError={(e) => {
+                                        e.currentTarget.style.display = 'none';
+                                    }}
+                                />
+                            ) : (
+                                <div className="secret-card-tile__placeholder" aria-hidden="true">?</div>
+                            )}
+                        </div>
                         <span className="secret-card-tile__name" title={activeCard.name}>
                             {activeCard.name}
                         </span>

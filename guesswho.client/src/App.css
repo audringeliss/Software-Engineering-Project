@@ -110,16 +110,6 @@
     font-weight: 700;
 }
 
-.room-chat__status {
-    color: #fbbf24;
-    font-size: 0.8rem;
-    font-weight: 500;
-}
-
-.room-chat__status--connected {
-    color: #4ade80;
-}
-
 .room-chat__messages {
     display: flex;
     flex-direction: column;
@@ -1906,6 +1896,77 @@
     gap: 20px;
 }
 
+.secret-locked-view {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    gap: 10px;
+}
+
+.secret-locked-view h2 {
+    margin: 2px 0 0;
+    color: #f8fafc;
+    font-size: 1.4rem;
+}
+
+.secret-locked-view p {
+    margin: 0 0 10px;
+    color: #94a3b8;
+    max-width: 520px;
+}
+
+.secret-card-tile.secret-locked-square {
+    flex: 0 0 auto;
+    align-self: center;
+    width: min(240px, 68vw);
+    height: min(240px, 68vw);
+    min-width: 0;
+    max-width: 100%;
+    padding: 12px;
+    gap: 8px;
+    justify-content: space-between;
+    box-sizing: border-box;
+    cursor: default;
+}
+
+.secret-card-tile.secret-locked-square:hover {
+    transform: none;
+    box-shadow: 0 0 0 2px rgba(82, 209, 255, 0.55), 0 12px 24px rgba(0, 0, 0, 0.45);
+}
+
+.secret-locked-square__media {
+    flex: 1 1 auto;
+    width: 100%;
+    min-height: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    border-radius: 10px;
+}
+
+.secret-locked-square__img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    border-radius: 10px;
+    display: block;
+}
+
+.secret-card-tile.secret-locked-square .secret-card-tile__name {
+    flex: 0 0 auto;
+    font-size: 0.95rem;
+    font-weight: 700;
+}
+
+.secret-picker__locked-banner--centered {
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+}
+
 .secret-picker__locked-banner h2 {
     margin: 4px 0 8px;
     color: #f8fafc;
@@ -1915,6 +1976,54 @@
     margin: 0;
     color: #94a3b8;
     max-width: 520px;
+}
+
+.secret-picker__locked-banner--centered p {
+    margin-inline: auto;
+}
+
+.secret-picker__locked-stage {
+    width: 100%;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    margin-top: 8px;
+}
+
+.secret-card-tile--featured.secret-locked-square {
+    width: clamp(200px, 52vw, 290px);
+    max-width: 100%;
+    aspect-ratio: 1 / 1;
+    height: auto;
+    padding: 14px;
+    gap: 10px;
+    justify-content: space-between;
+    box-sizing: border-box;
+}
+
+.secret-locked-square__media {
+    flex: 1 1 auto;
+    width: 100%;
+    min-height: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+}
+
+.secret-card-tile--featured.secret-locked-square .secret-card-tile__img,
+.secret-card-tile--featured.secret-locked-square .secret-card-tile__placeholder {
+    width: auto;
+    height: 100%;
+    max-width: 100%;
+    max-height: 100%;
+    aspect-ratio: 1 / 1;
+    object-fit: cover;
+}
+
+.secret-card-tile--featured.secret-locked-square .secret-card-tile__name {
+    flex: 0 0 auto;
+    font-size: 1rem;
 }
 
 .secret-picker__footer-actions,
