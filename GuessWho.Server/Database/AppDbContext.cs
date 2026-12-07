@@ -32,15 +32,21 @@ public class AppDbContext : DbContext
         modelBuilder.Entity<RoomPlayerEntity>(entity =>
         {
             entity.HasKey(player => player.PlayerId);
-            entity.HasIndex(player => new { player.RoomCode, player.Role }).IsUnique();
+            entity.HasIndex(player => new { player.RoomCode, player.SeatIndex }).IsUnique();
+            entity.HasIndex(player => new { player.RoomCode, player.Role });
+            entity.Property(player => player.FlippedCardIdsJson).IsRequired().HasDefaultValue("[]");
+            entity.Property(player => player.GuessedTargetPlayerIdsJson).IsRequired().HasDefaultValue("[]");
         });
 
         modelBuilder.Entity<GameSessionEntity>(entity =>
         {
             entity.HasKey(session => session.RoomCode);
+            entity.Property(session => session.GameMode).IsRequired().HasDefaultValue("EveryoneVsEveryone");
+            entity.Property(session => session.TargetPlayerCount).HasDefaultValue(2);
             entity.Property(session => session.BoardJson).IsRequired();
             entity.Property(session => session.CreatorFlippedCardIdsJson).IsRequired();
             entity.Property(session => session.JoinerFlippedCardIdsJson).IsRequired();
+            entity.Property(session => session.RematchAcceptedPlayerIdsJson).IsRequired().HasDefaultValue("[]");
             entity.Property(session => session.RoundNumber).HasDefaultValue(1);
             entity.Property(session => session.RematchCreatorAccepted).HasDefaultValue(false);
             entity.Property(session => session.RematchJoinerAccepted).HasDefaultValue(false);

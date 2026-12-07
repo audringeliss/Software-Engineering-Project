@@ -6,6 +6,12 @@ public sealed record CreateRoomRequest
 {
     [Required, StringLength(40, MinimumLength = 1)]
     public required string PlayerName { get; init; }
+
+    [Range(2, 4)]
+    public int MaxPlayers { get; init; } = 2;
+
+    [StringLength(32)]
+    public string GameMode { get; init; } = "EveryoneVsEveryone";
 }
 
 public sealed record JoinRoomRequest
@@ -50,6 +56,8 @@ public sealed record AskRoomQuestionRequest
 
     [Required, StringLength(200, MinimumLength = 1)]
     public required string QuestionText { get; init; }
+
+    public string? TargetPlayerId { get; set; }
 }
 
 public sealed record AnswerRoomQuestionRequest
@@ -67,6 +75,17 @@ public sealed record FlipRoomCardRequest
 
     [Required]
     public required string CardId { get; init; }
+}
+
+public sealed record GuessRoomCardRequest
+{
+    [Required]
+    public required string PlayerId { get; init; }
+
+    [Required]
+    public required string CardId { get; init; }
+
+    public string? TargetPlayerId { get; set; }
 }
 
 public sealed record RematchRequest

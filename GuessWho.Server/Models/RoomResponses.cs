@@ -19,6 +19,18 @@ public sealed record RoomChatMessage(
     string Text,
     DateTime CreatedAt);
 
+public sealed record RoomPlayerSummaryResponse(
+    string PlayerId,
+    string Name,
+    string Role,
+    int SeatIndex,
+    bool IsHost,
+    int Score,
+    bool HasSelectedTarget,
+    int OpenCardsCount,
+    IReadOnlyList<string> GuessedTargetPlayerIds,
+    bool IsCurrentTurn);
+
 public sealed record RoomStateResponse(
     string RoomCode,
     string Role,
@@ -38,5 +50,9 @@ public sealed record RoomStateResponse(
     int CreatorOpenCardsCount,
     int JoinerOpenCardsCount,
     int TotalCardsCount,
-    RoomCardResponse? MyTargetCard
+    RoomCardResponse? MyTargetCard,
+    string GameMode = "EveryoneVsEveryone",
+    int TargetPlayerCount = 2,
+    string? CurrentTurnPlayerId = null,
+    IReadOnlyList<RoomPlayerSummaryResponse>? Players = null
 );
