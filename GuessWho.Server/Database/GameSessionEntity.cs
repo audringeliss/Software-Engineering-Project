@@ -11,7 +11,11 @@ public sealed class GameSessionEntity
     public bool RematchJoinerAccepted { get; set; }
     public string CompletedGamesJson { get; set; } = "[]";
     public string? Category { get; set; }
+    public int? BoardSize { get; set; }
+    public int? LayoutSeed { get; set; }
+    public string BoardCardIdsJson { get; set; } = "[]";
     public string? ProposedCategory { get; set; }
+    public int? ProposedBoardSize { get; set; }
     public string? ProposedCategoryByRole { get; set; }
     public string BoardJson { get; set; } = "[]";
     public string? TargetCardId { get; set; }
