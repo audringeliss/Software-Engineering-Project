@@ -185,6 +185,9 @@ namespace GuessWho.Server.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("AskedByPlayerId")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("AskedByRole")
                         .IsRequired()
                         .HasColumnType("TEXT");
@@ -199,6 +202,12 @@ namespace GuessWho.Server.Migrations
 
                     b.Property<int>("Sequence")
                         .HasColumnType("INTEGER");
+
+                    b.Property<string>("TargetPlayerId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("TargetPlayerName")
+                        .HasColumnType("TEXT");
 
                     b.HasKey("Id");
 

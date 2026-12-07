@@ -61,6 +61,9 @@ public class AppDbContext : DbContext
         {
             entity.HasKey(history => history.Id);
             entity.HasIndex(history => new { history.RoomCode, history.Sequence }).IsUnique();
+            entity.Property(history => history.AskedByPlayerId).HasMaxLength(64);
+            entity.Property(history => history.TargetPlayerId).HasMaxLength(64);
+            entity.Property(history => history.TargetPlayerName).HasMaxLength(64);
         });
 
         base.OnModelCreating(modelBuilder);

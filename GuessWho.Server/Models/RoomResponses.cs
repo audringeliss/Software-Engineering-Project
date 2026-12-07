@@ -10,7 +10,13 @@ public sealed record RoomCardResponse(
     IReadOnlyList<string> Attributes,
     bool IsFlipped);
 
-public sealed record RoomQuestionHistoryResponse(string Question, string Answer, string AskedByRole);
+public sealed record RoomQuestionHistoryResponse(
+    string Question,
+    string Answer,
+    string AskedByRole,
+    string? AskedByPlayerId = null,
+    string? TargetPlayerId = null,
+    string? TargetPlayerName = null);
 
 public sealed record RoomChatMessage(
     string Id,
@@ -54,5 +60,4 @@ public sealed record RoomStateResponse(
     string GameMode = "EveryoneVsEveryone",
     int TargetPlayerCount = 2,
     string? CurrentTurnPlayerId = null,
-    IReadOnlyList<RoomPlayerSummaryResponse>? Players = null
-);
+    IReadOnlyList<RoomPlayerSummaryResponse>? Players = null);

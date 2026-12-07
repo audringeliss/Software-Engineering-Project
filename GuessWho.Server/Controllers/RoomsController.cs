@@ -1,5 +1,4 @@
 using Microsoft.AspNetCore.Mvc;
-using System.Text.Json.Serialization;
 using GuessWho.Server.Models;
 using GuessWho.Server.Services;
 using GuessWho.Server.Exceptions;
@@ -65,10 +64,8 @@ public class RoomsController : ControllerBase
 
         var room = _roomStore.ExecuteAtomic(targetCode, baseRoom =>
         {
-            if (baseRoom == null) return null;
             joinerId = _roomStore.Join(baseRoom, request.PlayerName);
-            if (joinerId == null) return null;
-            return baseRoom;
+            return joinerId == null ? null : baseRoom;
         });
 
         if (room == null || joinerId == null)
@@ -81,8 +78,9 @@ public class RoomsController : ControllerBase
     }
 
     [HttpPost("{code}/start")]
-    public IActionResult StartRoomMatch(string code, [FromBody] StartRoomRequest request) =>
-        _executor.ExecuteForPlayer<object>(
+    public async Task<IActionResult> StartRoomMatch(string code, [FromBody] StartRoomRequest request)
+    {
+        var result = _executor.ExecuteForPlayer<object>(
             code,
             request.PlayerId,
             (room, role) =>
@@ -96,6 +94,9 @@ public class RoomsController : ControllerBase
             },
             errorMessage: "Only the room host can start once at least 2 players have joined.",
             returnBadRequestOnNull: true);
+
+        return await BroadcastTurnStateAfterAsync(code, result);
+    }
 
     [HttpGet("{code}/state")]
     public IActionResult GetRoomState(string code, [FromQuery] string playerId)
@@ -174,16 +175,40 @@ public class RoomsController : ControllerBase
             returnBadRequestOnNull: true);
 
     [HttpPost("{code}/category/propose")]
-    public IActionResult ProposeCategory(string code, [FromBody] ProposeCategoryRequest request) =>
-        _executor.ExecuteForPlayer<object>(code, request.PlayerId, (room, role) =>
+    public async Task<IActionResult> ProposeCategory(string code, [FromBody] ProposeCategoryRequest request)
+    {
+        var result = _executor.ExecuteForPlayer<object>(code, request.PlayerId, (room, role) =>
         {
-            room.ProposedCategory = request.Category;
+            if (string.IsNullOrWhiteSpace(request.Category))
+            {
+                return null;
+            }
+
+            if (room.Status != "WaitingForCategory" && room.Status != "CategoryProposed")
+            {
+                return null;
+            }
+
+            room.SyncLegacySeatFields();
+            var proposer = room.GetPlayerById(request.PlayerId) ?? room.GetPlayerByRole(role);
+            var proposerId = proposer?.PlayerId ?? request.PlayerId;
+
+            room.ProposedCategory = request.Category.Trim();
             room.ProposedBoardSize = NormalizeProposedBoardSize(request.BoardSize);
-            room.ProposedCategoryByRole = role;
+            room.ProposedCategoryByRole = proposer?.Role ?? role;
+            room.ProposedCategoryByPlayerId = proposerId;
+            room.CategoryAcceptedPlayerIds.Clear();
+            if (!string.IsNullOrWhiteSpace(proposerId))
+            {
+                room.CategoryAcceptedPlayerIds.Add(proposerId);
+            }
             room.Status = "CategoryProposed";
 
             return BuildRoomStateResponse(room, role, request.PlayerId);
-        });
+        }, errorMessage: "Category is required.", returnBadRequestOnNull: true);
+
+        return await BroadcastTurnStateAfterAsync(code, result);
+    }
 
     [HttpPost("{code}/category/respond")]
     public async Task<IActionResult> RespondCategory(string code, [FromBody] RespondCategoryRequest request)
@@ -192,7 +217,7 @@ public class RoomsController : ControllerBase
         if (request.Accept)
         {
             var tempRoom = _roomStore.Find(code);
-            if (tempRoom?.ProposedCategory != null)
+            if (!string.IsNullOrWhiteSpace(tempRoom?.ProposedCategory))
             {
                 var rawCards = await _cardLoader.GetCategoryCardsAsync(tempRoom.ProposedCategory);
                 categoryCards = rawCards.Select(c => new Card
@@ -206,9 +231,35 @@ public class RoomsController : ControllerBase
             }
         }
 
-        return _executor.ExecuteForPlayer<object>(code, request.PlayerId, (room, role) =>
+        var result = _executor.ExecuteForPlayer<object>(code, request.PlayerId, (room, role) =>
         {
-            if (request.Accept && room.ProposedCategory != null && categoryCards != null)
+            room.SyncLegacySeatFields();
+
+            if (room.Status != "CategoryProposed" || string.IsNullOrWhiteSpace(room.ProposedCategory))
+            {
+                return BuildRoomStateResponse(room, role, request.PlayerId);
+            }
+
+            var responder = room.GetPlayerById(request.PlayerId) ?? room.GetPlayerByRole(role);
+            if (responder is null)
+            {
+                return BuildRoomStateResponse(room, role, request.PlayerId);
+            }
+
+            if (!request.Accept)
+            {
+                room.ProposedCategory = null;
+                room.ProposedBoardSize = null;
+                room.ProposedCategoryByRole = null;
+                room.ProposedCategoryByPlayerId = null;
+                room.CategoryAcceptedPlayerIds.Clear();
+                room.Status = "WaitingForCategory";
+                return BuildRoomStateResponse(room, role, request.PlayerId);
+            }
+
+            room.CategoryAcceptedPlayerIds.Add(responder.PlayerId);
+
+            if (room.AllPlayersAcceptedCategory() && categoryCards != null)
             {
                 int? effectiveBoardSize = ResolveEffectiveBoardSize(room.ProposedBoardSize, categoryCards.Count);
                 room.Category = room.ProposedCategory;
@@ -221,17 +272,14 @@ public class RoomsController : ControllerBase
                 room.ProposedCategory = null;
                 room.ProposedBoardSize = null;
                 room.ProposedCategoryByRole = null;
-            }
-            else
-            {
-                room.ProposedCategory = null;
-                room.ProposedBoardSize = null;
-                room.ProposedCategoryByRole = null;
-                room.Status = "WaitingForCategory";
+                room.ProposedCategoryByPlayerId = null;
+                room.CategoryAcceptedPlayerIds.Clear();
             }
 
             return BuildRoomStateResponse(room, role, request.PlayerId);
         });
+
+        return await BroadcastTurnStateAfterAsync(code, result);
     }
 
     private static int? NormalizeProposedBoardSize(int? requestedSize)
@@ -266,6 +314,12 @@ public class RoomsController : ControllerBase
     {
         var result = _executor.ExecuteForPlayer<object>(code, request.PlayerId, (room, role) =>
         {
+            if (string.IsNullOrWhiteSpace(request.TargetId) ||
+                !room.Board.Any(c => string.Equals(c.Id, request.TargetId, StringComparison.OrdinalIgnoreCase)))
+            {
+                return null;
+            }
+
             var seat = room.GetPlayerById(request.PlayerId) ?? room.GetPlayerByRole(role);
             if (seat != null)
             {
@@ -292,13 +346,13 @@ public class RoomsController : ControllerBase
             }
 
             return BuildRoomStateResponse(room, role, request.PlayerId);
-        });
+        }, errorMessage: "Invalid target card.", returnBadRequestOnNull: true);
 
         return await BroadcastTurnStateAfterAsync(code, result);
     }
 
     [HttpPost("{code}/questions")]
-    public async Task<IActionResult> SubmitQuestion(string code, [FromBody] QuestionRequest request)
+    public async Task<IActionResult> SubmitQuestion(string code, [FromBody] AskRoomQuestionRequest request)
     {
         var result = _executor.ExecuteForPlayer<object>(
             code,
@@ -308,8 +362,10 @@ public class RoomsController : ControllerBase
                 var now = DateTime.UtcNow;
                 var actor = room.GetPlayerById(request.PlayerId) ?? room.GetPlayerByRole(role);
                 var currentTurnPlayerId = room.CurrentTurnPlayerId ?? room.GetPlayerByRole(room.CurrentTurnRole)?.PlayerId;
+                var text = request.QuestionText?.Trim();
 
                 if (actor is null ||
+                    string.IsNullOrWhiteSpace(text) ||
                     room.Status != "Playing" ||
                     !string.Equals(currentTurnPlayerId, actor.PlayerId, StringComparison.OrdinalIgnoreCase) ||
                     !string.IsNullOrWhiteSpace(room.PendingQuestion) ||
@@ -332,7 +388,7 @@ public class RoomsController : ControllerBase
                     return null;
                 }
 
-                room.PendingQuestion = request.QuestionText;
+                room.PendingQuestion = text;
                 room.PendingQuestionAskedByRole = actor.Role;
                 room.PendingQuestionAskedByPlayerId = actor.PlayerId;
                 room.PendingQuestionTargetPlayerId = targetPlayer.PlayerId;
@@ -354,7 +410,7 @@ public class RoomsController : ControllerBase
     }
 
     [HttpPost("{code}/answers")]
-    public async Task<IActionResult> SubmitAnswer(string code, [FromBody] AnswerRequest request)
+    public async Task<IActionResult> SubmitAnswer(string code, [FromBody] AnswerRoomQuestionRequest request)
     {
         var result = _executor.ExecuteForPlayer<object>(
             code,
@@ -380,10 +436,12 @@ public class RoomsController : ControllerBase
                 }
 
                 room.QuestionHistory.Add(new RoomQuestionHistoryResponse(
-                    room.PendingQuestion,
-                    request.IsTrue ? "True" : "False",
-                    room.PendingQuestionAskedByRole ?? actorRoleOrDefault(room, askerId)
-                ));
+                    Question: room.PendingQuestion,
+                    Answer: request.IsTrue ? "True" : "False",
+                    AskedByRole: room.PendingQuestionAskedByRole ?? ActorRoleOrDefault(room, askerId),
+                    AskedByPlayerId: askerId,
+                    TargetPlayerId: responder.PlayerId,
+                    TargetPlayerName: responder.Name));
 
                 var nextTurnId = room.GetNextTurnPlayerId(askerId ?? room.CurrentTurnPlayerId);
                 room.PendingQuestion = null;
@@ -401,11 +459,11 @@ public class RoomsController : ControllerBase
         return await BroadcastTurnStateAfterAsync(code, result);
     }
 
-    private static string actorRoleOrDefault(GameRoom room, string? playerId) =>
+    private static string ActorRoleOrDefault(GameRoom room, string? playerId) =>
         room.GetPlayerById(playerId)?.Role ?? room.CurrentTurnRole;
 
     [HttpPost("{code}/guess")]
-    public async Task<IActionResult> SubmitGuess(string code, [FromBody] GuessRequest request)
+    public async Task<IActionResult> SubmitGuess(string code, [FromBody] GuessRoomCardRequest request)
     {
         var result = _executor.ExecuteForPlayer<object>(
             code,
@@ -429,14 +487,23 @@ public class RoomsController : ControllerBase
                     .Where(p => !string.Equals(p.PlayerId, guesser.PlayerId, StringComparison.OrdinalIgnoreCase))
                     .ToList();
 
-                var targetOpponent = !string.IsNullOrWhiteSpace(request.TargetPlayerId)
-                    ? opponents.FirstOrDefault(p => string.Equals(p.PlayerId, request.TargetPlayerId, StringComparison.OrdinalIgnoreCase))
-                    : opponents.FirstOrDefault(p => !guesser.GuessedTargetPlayerIds.Contains(p.PlayerId))
-                      ?? opponents.FirstOrDefault();
-
-                if (targetOpponent is null || guesser.GuessedTargetPlayerIds.Contains(targetOpponent.PlayerId))
+                RoomPlayerSeat? targetOpponent;
+                if (!string.IsNullOrWhiteSpace(request.TargetPlayerId))
                 {
-                    return null;
+                    targetOpponent = opponents.FirstOrDefault(p =>
+                        string.Equals(p.PlayerId, request.TargetPlayerId, StringComparison.OrdinalIgnoreCase));
+                    if (targetOpponent is null || guesser.GuessedTargetPlayerIds.Contains(targetOpponent.PlayerId))
+                    {
+                        return null;
+                    }
+                }
+                else
+                {
+                    targetOpponent = opponents.FirstOrDefault(p => !guesser.GuessedTargetPlayerIds.Contains(p.PlayerId));
+                    if (targetOpponent is null)
+                    {
+                        return null;
+                    }
                 }
 
                 bool isCorrect = !string.IsNullOrWhiteSpace(request.CardId) &&
@@ -498,7 +565,7 @@ public class RoomsController : ControllerBase
     }
 
     [HttpPost("{code}/cards/flip")]
-    public IActionResult FlipCard(string code, [FromBody] FlipCardRequest request) =>
+    public IActionResult FlipCard(string code, [FromBody] FlipRoomCardRequest request) =>
         _executor.ExecuteForPlayer<object>(code, request.PlayerId, (room, role) =>
         {
             var seat = room.GetPlayerById(request.PlayerId) ?? room.GetPlayerByRole(role);
@@ -551,8 +618,9 @@ public class RoomsController : ControllerBase
         });
 
     [HttpPost("{code}/rematch")]
-    public IActionResult RequestRematch(string code, [FromBody] RematchRequest request) =>
-        _executor.ExecuteForPlayer<object>(
+    public async Task<IActionResult> RequestRematch(string code, [FromBody] RematchRequest request)
+    {
+        var result = _executor.ExecuteForPlayer<object>(
             code,
             request.PlayerId,
             (room, role) =>
@@ -567,6 +635,9 @@ public class RoomsController : ControllerBase
             },
             errorMessage: "A rematch can only be requested after the match is over.",
             returnBadRequestOnNull: true);
+
+        return await BroadcastTurnStateAfterAsync(code, result);
+    }
 
     private static object BuildRoomStateResponse(GameRoom room, string role, string? viewerPlayerId = null)
     {
@@ -641,6 +712,7 @@ public class RoomsController : ControllerBase
 
         var seat0 = orderedPlayers.ElementAtOrDefault(0);
         var seat1 = orderedPlayers.ElementAtOrDefault(1);
+        var hasAcceptedProposedCategory = viewer != null && room.CategoryAcceptedPlayerIds.Contains(viewer.PlayerId);
 
         return new
         {
@@ -661,6 +733,9 @@ public class RoomsController : ControllerBase
             room.ProposedCategory,
             room.ProposedBoardSize,
             room.ProposedCategoryByRole,
+            room.ProposedCategoryByPlayerId,
+            CategoryAcceptedPlayerIds = room.CategoryAcceptedPlayerIds.ToList(),
+            HasAcceptedProposedCategory = hasAcceptedProposedCategory,
             room.CurrentTurnRole,
             room.CurrentTurnPlayerId,
             room.TurnDeadlineAt,
@@ -707,143 +782,4 @@ public class RoomsController : ControllerBase
 
         return result;
     }
-}
-
-public class CreateRoomRequest
-{
-    [JsonPropertyName("playerName")]
-    public string PlayerName { get; set; } = string.Empty;
-
-    [JsonPropertyName("maxPlayers")]
-    public int MaxPlayers { get; set; } = GameRoom.MinPlayers;
-
-    [JsonPropertyName("gameMode")]
-    public string GameMode { get; set; } = "EveryoneVsEveryone";
-}
-
-public class StartRoomRequest
-{
-    [JsonPropertyName("playerId")]
-    public string PlayerId { get; set; } = string.Empty;
-}
-
-public class JoinRoomRequest
-{
-    [JsonPropertyName("code")]
-    public string Code { get; set; } = string.Empty;
-
-    [JsonPropertyName("roomCode")]
-    public string RoomCode
-    {
-        get => Code;
-        set => Code = value;
-    }
-
-    [JsonPropertyName("playerName")]
-    public string PlayerName { get; set; } = string.Empty;
-}
-
-public class ProposeCategoryRequest
-{
-    [JsonPropertyName("playerId")]
-    public string PlayerId { get; set; } = string.Empty;
-
-    [JsonPropertyName("category")]
-    public string Category { get; set; } = string.Empty;
-
-    [JsonPropertyName("boardSize")]
-    public int? BoardSize { get; set; }
-}
-
-public class RespondCategoryRequest
-{
-    [JsonPropertyName("playerId")]
-    public string PlayerId { get; set; } = string.Empty;
-
-    [JsonPropertyName("accept")]
-    public bool Accept { get; set; }
-}
-
-public class SelectTargetRequest
-{
-    [JsonPropertyName("playerId")]
-    public string PlayerId { get; set; } = string.Empty;
-
-    [JsonPropertyName("category")]
-    public string Category { get; set; } = string.Empty;
-
-    [JsonPropertyName("targetId")]
-    public string TargetId { get; set; } = string.Empty;
-}
-
-public class QuestionRequest
-{
-    [JsonPropertyName("playerId")]
-    public string PlayerId { get; set; } = string.Empty;
-
-    [JsonPropertyName("questionText")]
-    public string QuestionText { get; set; } = string.Empty;
-
-    [JsonPropertyName("targetPlayerId")]
-    public string? TargetPlayerId { get; set; }
-}
-
-public class AnswerRequest
-{
-    [JsonPropertyName("playerId")]
-    public string PlayerId { get; set; } = string.Empty;
-
-    [JsonPropertyName("isTrue")]
-    public bool IsTrue { get; set; }
-}
-
-public class GuessRequest
-{
-    [JsonPropertyName("playerId")]
-    public string PlayerId { get; set; } = string.Empty;
-
-    [JsonPropertyName("cardId")]
-    public string CardId { get; set; } = string.Empty;
-
-    [JsonPropertyName("targetPlayerId")]
-    public string? TargetPlayerId { get; set; }
-}
-
-public class FlipCardRequest
-{
-    [JsonPropertyName("playerId")]
-    public string PlayerId { get; set; } = string.Empty;
-
-    [JsonPropertyName("cardId")]
-    public string CardId { get; set; } = string.Empty;
-}
-
-public class SendRoomChatRequest
-{
-    [JsonPropertyName("playerId")]
-    public string PlayerId { get; set; } = string.Empty;
-
-    [JsonPropertyName("text")]
-    public string Text { get; set; } = string.Empty;
-}
-
-public class RoomMembershipResponse
-{
-    public RoomMembershipResponse() { }
-
-    public RoomMembershipResponse(string roomCode, string playerId, string role)
-    {
-        RoomCode = roomCode;
-        PlayerId = playerId;
-        Role = role;
-    }
-
-    [JsonPropertyName("roomCode")]
-    public string RoomCode { get; set; } = string.Empty;
-
-    [JsonPropertyName("playerId")]
-    public string PlayerId { get; set; } = string.Empty;
-
-    [JsonPropertyName("role")]
-    public string Role { get; set; } = string.Empty;
 }

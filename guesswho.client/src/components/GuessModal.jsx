@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 
-function GuessModal({ opponentCards, onGuessSubmit, onClose }) {
+function GuessModal({ opponentCards, targetOpponentName = '', onGuessSubmit, onClose }) {
     const [selectedCard, setSelectedCard] = useState(null);
 
     return (
@@ -29,10 +29,10 @@ function GuessModal({ opponentCards, onGuessSubmit, onClose }) {
                 boxShadow: '0 16px 40px rgba(0, 0, 0, 0.6)'
             }}>
                 <h2 style={{ color: '#fff', marginBottom: '8px', fontSize: '20px', textAlign: 'center' }}>
-                    Make Your Final Guess
+                    {targetOpponentName ? `Guess ${targetOpponentName}'s Secret Card` : 'Make Your Final Guess'}
                 </h2>
                 <p style={{ color: '#94a3b8', marginBottom: '24px', fontSize: '14px', textAlign: 'center' }}>
-                    Select the card you believe is your opponent's secret target. Choose wisely!
+                    Select the card you believe is {targetOpponentName ? `${targetOpponentName}'s` : "your opponent's"} secret target. Choose wisely!
                 </p>
 
                 {/* Grid of remaining cards to choose from */}

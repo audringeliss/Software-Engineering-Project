@@ -50,23 +50,21 @@ public sealed class GameRoom
     public bool RematchJoinerAccepted { get; set; }
     public HashSet<string> RematchAcceptedPlayerIds { get; } = new(StringComparer.OrdinalIgnoreCase);
 
-    // Category proposal states
     public string? ProposedCategory { get; set; }
     public int? ProposedBoardSize { get; set; }
     public string? ProposedCategoryByRole { get; set; }
+    public string? ProposedCategoryByPlayerId { get; set; }
+    public HashSet<string> CategoryAcceptedPlayerIds { get; } = new(StringComparer.OrdinalIgnoreCase);
 
     public List<Card> Board { get; set; } = new();
 
-    // Secret targets (kept in sync with RoomPlayerSeat.TargetCardId for compatibility)
     public string? TargetCardId { get; set; }
     public string? CreatorTargetCardId { get; set; }
     public string? JoinerTargetCardId { get; set; }
 
-    // Independent board states (flipped card IDs per role / seat)
     public HashSet<string> CreatorFlippedCardIds { get; } = new(StringComparer.OrdinalIgnoreCase);
     public HashSet<string> JoinerFlippedCardIds { get; } = new(StringComparer.OrdinalIgnoreCase);
 
-    // Turn tracking and Q&A routing
     public string CurrentTurnRole { get; set; } = "creator";
     public string? CurrentTurnPlayerId { get; set; }
     public DateTime? TurnDeadlineAt { get; set; }
@@ -87,7 +85,6 @@ public sealed class GameRoom
     public List<RoomChatMessage> ChatMessages { get; } = new();
     public List<CompletedGameRecord> CompletedGames { get; } = new();
 
-    // Game Over / Winner tracking
     public string? WinnerRole { get; set; }
     public string? WinnerPlayerId { get; set; }
 
@@ -211,8 +208,23 @@ public sealed class GameRoom
             WinnerPlayerId = GetPlayerByRole(WinnerRole)?.PlayerId;
         }
 
+        if (string.IsNullOrWhiteSpace(ProposedCategoryByPlayerId) && !string.IsNullOrWhiteSpace(ProposedCategoryByRole))
+        {
+            ProposedCategoryByPlayerId = GetPlayerByRole(ProposedCategoryByRole)?.PlayerId;
+        }
+        if (!string.IsNullOrWhiteSpace(ProposedCategoryByPlayerId) && CategoryAcceptedPlayerIds.Count == 0)
+        {
+            CategoryAcceptedPlayerIds.Add(ProposedCategoryByPlayerId);
+        }
+
         RematchCreatorAccepted = seat0 != null && RematchAcceptedPlayerIds.Contains(seat0.PlayerId);
         RematchJoinerAccepted = seat1 != null && RematchAcceptedPlayerIds.Contains(seat1.PlayerId);
+    }
+
+    public bool AllPlayersAcceptedCategory()
+    {
+        var ordered = GetOrderedPlayers();
+        return ordered.Count >= MinPlayers && ordered.All(p => CategoryAcceptedPlayerIds.Contains(p.PlayerId));
     }
 
     public bool AllPlayersSelectedTargets()
@@ -280,6 +292,9 @@ public sealed class GameRoom
 
         var seat0 = ordered.ElementAtOrDefault(0);
         var seat1 = ordered.ElementAtOrDefault(1);
+        var winnerSeat = ordered.FirstOrDefault(p =>
+            (!string.IsNullOrWhiteSpace(WinnerPlayerId) && string.Equals(p.PlayerId, WinnerPlayerId, StringComparison.OrdinalIgnoreCase)) ||
+            (!string.IsNullOrWhiteSpace(WinnerRole) && string.Equals(p.Role, WinnerRole, StringComparison.OrdinalIgnoreCase)));
 
         CompletedGames.Add(new CompletedGameRecord(
             RoundNumber,
@@ -302,7 +317,19 @@ public sealed class GameRoom
             }).ToList(),
             (seat0?.FlippedCardIds ?? CreatorFlippedCardIds).ToList(),
             (seat1?.FlippedCardIds ?? JoinerFlippedCardIds).ToList(),
-            QuestionHistory.ToList()));
+            QuestionHistory.ToList(),
+            WinnerPlayerId: winnerSeat?.PlayerId ?? WinnerPlayerId,
+            WinnerName: winnerSeat?.Name,
+            Players: ordered.Select(p => new PlayerRoundSnapshot(
+                p.PlayerId,
+                p.Name,
+                p.Role,
+                p.SeatIndex,
+                p.Score,
+                p.TargetCardId,
+                p.FlippedCardIds.ToList(),
+                p.GuessedTargetPlayerIds.ToList()
+            )).ToList()));
 
         RoundNumber++;
         Status = "WaitingForCategory";
@@ -313,6 +340,8 @@ public sealed class GameRoom
         ProposedCategory = null;
         ProposedBoardSize = null;
         ProposedCategoryByRole = null;
+        ProposedCategoryByPlayerId = null;
+        CategoryAcceptedPlayerIds.Clear();
         Board = new List<Card>();
         TargetCardId = null;
         CreatorTargetCardId = null;

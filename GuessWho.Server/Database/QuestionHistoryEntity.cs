@@ -8,6 +8,9 @@ public sealed class QuestionHistoryEntity
     public string Question { get; set; } = string.Empty;
     public string Answer { get; set; } = string.Empty;
     public string AskedByRole { get; set; } = string.Empty;
+    public string? AskedByPlayerId { get; set; }
+    public string? TargetPlayerId { get; set; }
+    public string? TargetPlayerName { get; set; }
 
     public GameSessionEntity GameSession { get; set; } = null!;
 }

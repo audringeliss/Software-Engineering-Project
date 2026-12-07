@@ -8,10 +8,12 @@ public class GameHub : Hub
 {
     private const int MaxRoomMessageLength = 500;
     private readonly GameRoomStore _roomStore;
+    private readonly GameTurnNotifier _turnNotifier;
 
-    public GameHub(GameRoomStore roomStore)
+    public GameHub(GameRoomStore roomStore, GameTurnNotifier turnNotifier)
     {
         _roomStore = roomStore;
+        _turnNotifier = turnNotifier;
     }
 
     public async Task JoinRoom(string roomCode, string playerId)
@@ -34,50 +36,119 @@ public class GameHub : Hub
             throw new HubException($"Message cannot exceed {MaxRoomMessageLength} characters.");
         }
 
-        var senderName = GameRoomStore.GetRole(room, playerId) switch
-        {
-            "creator" => room.CreatorName,
-            "joiner" => room.JoinerName!,
-            _ => throw new HubException("You are not a member of this room.")
-        };
+        var sender = room.GetPlayerById(playerId)
+            ?? throw new HubException("You are not a member of this room.");
 
         await Clients.Group(room.Code).SendAsync("RoomMessage", new
         {
-            SenderName = senderName,
+            SenderName = sender.Name,
+            SenderRole = sender.Role,
             Text = message,
             SentAt = DateTime.UtcNow
         });
     }
 
-    public async Task SubmitGuess(string roomCode, Card guessedCard)
+    public async Task SubmitGuess(string roomCode, string playerId, string cardId, string? targetPlayerId = null)
     {
-        var room = _roomStore.Find(roomCode);
-        if (room == null) return;
+        var room = GetRoomForPlayer(roomCode, playerId);
 
-        var currentPlayerRole = Context.ConnectionId == room.CreatorId ? "creator" : "joiner";
-        var opponentTargetId = currentPlayerRole == "creator" ? room.JoinerTargetCardId : room.CreatorTargetCardId;
-
-        // Check if the guessed card matches the opponent's secret target card ID
-        bool isCorrect = guessedCard.Id.Equals(opponentTargetId, StringComparison.OrdinalIgnoreCase);
-
-        if (isCorrect)
+        var updatedRoom = _roomStore.ExecuteAtomic(room.Code, r =>
         {
-            room.Status = "GameOver";
-            room.WinnerRole = currentPlayerRole;
-            _roomStore.Save(room);
-
-            await Clients.Group(roomCode).SendAsync("GameOver", new
+            var guesser = r.GetPlayerById(playerId);
+            if (guesser is null ||
+                r.Status != "Playing" ||
+                !string.Equals(r.CurrentTurnPlayerId, guesser.PlayerId, StringComparison.OrdinalIgnoreCase) ||
+                !string.IsNullOrEmpty(r.PendingQuestion) ||
+                r.TurnDeadlineAt is not DateTime deadline ||
+                deadline <= DateTime.UtcNow)
             {
-                WinnerRole = currentPlayerRole,
-                WinningCard = guessedCard
-            });
-        }
-        else
+                return null;
+            }
+
+            var opponents = r.GetOrderedPlayers()
+                .Where(p => !string.Equals(p.PlayerId, guesser.PlayerId, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+
+            var targetOpponent = !string.IsNullOrWhiteSpace(targetPlayerId)
+                ? opponents.FirstOrDefault(p => string.Equals(p.PlayerId, targetPlayerId, StringComparison.OrdinalIgnoreCase))
+                : opponents.FirstOrDefault(p => !guesser.GuessedTargetPlayerIds.Contains(p.PlayerId));
+
+            if (targetOpponent is null || guesser.GuessedTargetPlayerIds.Contains(targetOpponent.PlayerId))
+            {
+                return null;
+            }
+
+            var guessedCard = r.Board.FirstOrDefault(c => string.Equals(c.Id, cardId, StringComparison.OrdinalIgnoreCase));
+            bool isCorrect = guessedCard is not null &&
+                             !string.IsNullOrWhiteSpace(targetOpponent.TargetCardId) &&
+                             guessedCard.Id.Equals(targetOpponent.TargetCardId, StringComparison.OrdinalIgnoreCase);
+
+            if (isCorrect)
+            {
+                guesser.Score += 1;
+                guesser.GuessedTargetPlayerIds.Add(targetOpponent.PlayerId);
+                r.LastWrongGuessId = null;
+                r.LastWrongGuessByRole = null;
+                r.LastWrongGuessByPlayerId = null;
+                r.LastWrongGuessTargetPlayerId = null;
+                r.LastWrongGuessCardId = null;
+                r.LastWrongGuessCardName = null;
+                r.LastWrongGuessCardImageUrl = null;
+
+                if (opponents.All(opp => guesser.GuessedTargetPlayerIds.Contains(opp.PlayerId)))
+                {
+                    r.Status = "GameOver";
+                    r.WinnerRole = guesser.Role;
+                    r.WinnerPlayerId = guesser.PlayerId;
+                    r.TurnDeadlineAt = null;
+                }
+                else
+                {
+                    r.SetCurrentTurnPlayer(r.GetNextTurnPlayerId(guesser.PlayerId));
+                    r.TurnDeadlineAt = DateTime.UtcNow.AddSeconds(GameRoom.TurnDurationSeconds);
+                }
+            }
+            else
+            {
+                r.LastWrongGuessByRole = guesser.Role;
+                r.LastWrongGuessByPlayerId = guesser.PlayerId;
+                r.LastWrongGuessTargetPlayerId = targetOpponent.PlayerId;
+                r.LastWrongGuessCardId = guessedCard?.Id ?? cardId;
+                r.LastWrongGuessCardName = guessedCard?.Name ?? "that character";
+                r.LastWrongGuessCardImageUrl = guessedCard?.ImageUrl ?? string.Empty;
+                r.LastWrongGuessId = Guid.NewGuid().ToString("N");
+
+                r.SetCurrentTurnPlayer(r.GetNextTurnPlayerId(guesser.PlayerId));
+                r.TurnDeadlineAt = DateTime.UtcNow.AddSeconds(GameRoom.TurnDurationSeconds);
+            }
+
+            return r;
+        });
+
+        if (updatedRoom is null)
         {
             await Clients.Caller.SendAsync("GuessResult", new
             {
                 Success = false,
-                Message = "Incorrect guess!"
+                Message = "Invalid guess or not your turn."
+            });
+            return;
+        }
+
+        await _turnNotifier.BroadcastAsync(updatedRoom);
+
+        if (updatedRoom.Status == "GameOver")
+        {
+            var winner = updatedRoom.GetPlayerById(updatedRoom.WinnerPlayerId);
+            var winningCard = updatedRoom.Board.FirstOrDefault(c =>
+                string.Equals(c.Id, cardId, StringComparison.OrdinalIgnoreCase));
+
+            await Clients.Group(updatedRoom.Code).SendAsync("GameOver", new
+            {
+                WinnerPlayerId = updatedRoom.WinnerPlayerId,
+                WinnerRole = updatedRoom.WinnerRole,
+                WinnerName = winner?.Name,
+                WinningCard = winningCard
             });
         }
     }

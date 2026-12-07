@@ -41,11 +41,40 @@ function getBoardSizeOptions(totalCards) {
     return options;
 }
 
+function readPlayerId(player) {
+    if (!player || typeof player !== 'object') return '';
+    return String(player.playerId ?? player.PlayerId ?? player.id ?? player.Id ?? '').trim();
+}
+
+function readPlayerName(player, fallback = 'Player') {
+    if (!player || typeof player !== 'object') return fallback;
+    return String(player.name ?? player.Name ?? fallback).trim() || fallback;
+}
+
+function readPlayerRole(player) {
+    if (!player || typeof player !== 'object') return '';
+    return String(player.role ?? player.Role ?? '').trim();
+}
+
 function CategorySelector({
-    categories,
+    categories = [],
     proposedCategory,
     proposedBoardSize,
     proposedCategoryByRole,
+    proposedCategoryByPlayerId = null,
+    ProposedCategoryByPlayerId = null,
+    categoryAcceptedPlayerIds = [],
+    CategoryAcceptedPlayerIds = [],
+    hasAcceptedProposedCategory = false,
+    HasAcceptedProposedCategory = false,
+    players = [],
+    Players = [],
+    playersCount = null,
+    PlayersCount = null,
+    targetPlayerCount = null,
+    TargetPlayerCount = null,
+    playerId = null,
+    PlayerId = null,
     myRole,
     creatorName = 'Room Creator',
     joinerName = 'Opponent',
@@ -57,6 +86,33 @@ function CategorySelector({
     const [previewResult, setPreviewResult] = useState(null);
     const [isModalOpen, setIsModalOpen] = useState(false);
     const [selectedBoardSize, setSelectedBoardSize] = useState(DEFAULT_BOARD_SIZE);
+    const [isSubmittingResponse, setIsSubmittingResponse] = useState(false);
+    const [localAcceptedProposalKey, setLocalAcceptedProposalKey] = useState('');
+
+    const effectivePlayers = Array.isArray(players) && players.length > 0
+        ? players
+        : (Array.isArray(Players) ? Players : []);
+
+    const effectivePlayerId = String(playerId ?? PlayerId ?? '').trim();
+    const effectiveProposedByPlayerId = String(
+        proposedCategoryByPlayerId ?? ProposedCategoryByPlayerId ?? ''
+    ).trim();
+
+    const rawAcceptedList = Array.isArray(categoryAcceptedPlayerIds) && categoryAcceptedPlayerIds.length > 0
+        ? categoryAcceptedPlayerIds
+        : (Array.isArray(CategoryAcceptedPlayerIds) ? CategoryAcceptedPlayerIds : []);
+
+    const effectiveHasAccepted = Boolean(
+        hasAcceptedProposedCategory || HasAcceptedProposedCategory
+    );
+
+    const activeProposalKey = proposedCategory
+        ? `${String(proposedCategory).toLowerCase()}::${effectiveProposedByPlayerId.toLowerCase()}::${String(proposedCategoryByRole || '').toLowerCase()}`
+        : '';
+
+    const acceptedLocallyForCurrentProposal = Boolean(
+        activeProposalKey && localAcceptedProposalKey === activeProposalKey
+    );
 
     const categoryOptions = categories.map((category, index) => {
         const isObj = typeof category === 'object' && category !== null;
@@ -146,6 +202,16 @@ function CategorySelector({
         };
     }, [isModalOpen]);
 
+    useEffect(() => {
+        setIsSubmittingResponse(false);
+    }, [proposedCategory, rawAcceptedList.length]);
+
+    useEffect(() => {
+        if (!proposedCategory) {
+            setLocalAcceptedProposalKey('');
+        }
+    }, [proposedCategory]);
+
     const handleOpenPreviewModal = (value) => {
         setPreviewCategory(value);
         setIsModalOpen(true);
@@ -190,15 +256,102 @@ function CategorySelector({
         return { icon: '✨', desc: 'Custom card deck' };
     };
 
-    const isMyProposal = proposedCategoryByRole === myRole;
-    const proposerName = proposedCategoryByRole === 'creator'
-        ? (creatorName || 'Room Creator')
-        : (joinerName || 'Opponent');
-    const responderName = proposedCategoryByRole === 'creator'
-        ? (joinerName || 'Opponent')
-        : (creatorName || 'Room Creator');
+    const proposerSeat = effectivePlayers.find(p => {
+        const pid = readPlayerId(p).toLowerCase();
+        const role = readPlayerRole(p).toLowerCase();
+        return (effectiveProposedByPlayerId && pid === effectiveProposedByPlayerId.toLowerCase()) ||
+            (proposedCategoryByRole && role === String(proposedCategoryByRole).toLowerCase());
+    });
 
-    const canRespond = previewStatus === 'loaded' && previewCards.length > 0;
+    const proposerIdLower = (
+        readPlayerId(proposerSeat) || effectiveProposedByPlayerId
+    ).toLowerCase();
+
+    const isMyProposal = Boolean(
+        effectivePlayerId && effectiveProposedByPlayerId
+            ? effectivePlayerId.toLowerCase() === effectiveProposedByPlayerId.toLowerCase()
+            : (proposedCategoryByRole && myRole
+                ? String(proposedCategoryByRole).toLowerCase() === String(myRole).toLowerCase()
+                : false)
+    );
+
+    const otherPlayers = effectivePlayers.filter(p => {
+        const pid = readPlayerId(p).toLowerCase();
+        const role = readPlayerRole(p).toLowerCase();
+        if (proposerIdLower && pid) {
+            return pid !== proposerIdLower;
+        }
+        if (proposedCategoryByRole && role) {
+            return role !== String(proposedCategoryByRole).toLowerCase();
+        }
+        return true;
+    });
+
+    const responderAcceptedSet = new Set(
+        rawAcceptedList
+            .map(id => String(id || '').trim().toLowerCase())
+            .filter(id => Boolean(id) && id !== proposerIdLower)
+    );
+
+    if (!isMyProposal && (effectiveHasAccepted || acceptedLocallyForCurrentProposal) && effectivePlayerId) {
+        responderAcceptedSet.add(effectivePlayerId.toLowerCase());
+    }
+
+    const explicitPlayersCount = Number(playersCount ?? PlayersCount ?? 0);
+    const explicitTargetCount = Number(targetPlayerCount ?? TargetPlayerCount ?? 0);
+    const totalRoomPlayers = Math.max(
+        2,
+        effectivePlayers.length,
+        explicitPlayersCount,
+        explicitTargetCount
+    );
+
+    const requiredAcceptances = Math.max(
+        1,
+        otherPlayers.length,
+        totalRoomPlayers - 1
+    );
+
+    const acceptedRespondersCount = Math.min(
+        requiredAcceptances,
+        otherPlayers.length > 0
+            ? otherPlayers.filter(p => responderAcceptedSet.has(readPlayerId(p).toLowerCase())).length
+            : Math.max(
+                responderAcceptedSet.size,
+                (!isMyProposal && (effectiveHasAccepted || acceptedLocallyForCurrentProposal)) ? 1 : 0
+            )
+    );
+
+    const hasResponderAccepted = Boolean(
+        !isMyProposal && (
+            effectiveHasAccepted ||
+            acceptedLocallyForCurrentProposal ||
+            (effectivePlayerId && responderAcceptedSet.has(effectivePlayerId.toLowerCase()))
+        )
+    );
+
+    const proposerName = proposerSeat
+        ? readPlayerName(proposerSeat)
+        : (proposedCategoryByRole === 'creator'
+            ? (creatorName || 'Room Creator')
+            : (joinerName || 'Opponent'));
+
+    const acceptedOtherPlayers = otherPlayers.filter(p =>
+        responderAcceptedSet.has(readPlayerId(p).toLowerCase())
+    );
+    const pendingOtherPlayers = otherPlayers.filter(p =>
+        !responderAcceptedSet.has(readPlayerId(p).toLowerCase())
+    );
+
+    const acceptedNames = acceptedOtherPlayers.map(p => readPlayerName(p));
+    const pendingNames = pendingOtherPlayers.map(p => readPlayerName(p));
+    const pendingSummary = pendingNames.length > 0
+        ? pendingNames.join(', ')
+        : (proposedCategoryByRole === 'creator'
+            ? (joinerName || 'other players')
+            : (creatorName || 'other players'));
+
+    const canRespond = previewStatus === 'loaded' && previewCards.length > 0 && !isSubmittingResponse;
     const matchedOption = categoryOptions.find(option => option.value === activePreviewCategory);
     const previewLabel = matchedOption?.label || formatCategoryLabel(activePreviewCategory);
     const previewCount = previewStatus === 'loaded'
@@ -222,13 +375,39 @@ function CategorySelector({
     }, [boardSizeOptions, selectedBoardSize]);
 
     const handleSuggestClick = () => {
-        if (!activePreviewCategory || !canRespond) return;
+        if (!activePreviewCategory || previewStatus !== 'loaded' || previewCards.length === 0) return;
         const boardSizeToSend = boardSizeOptions.length > 0 ? selectedBoardSize : null;
         setIsModalOpen(false);
-        onProposeCategory(activePreviewCategory, boardSizeToSend);
+        onProposeCategory?.(activePreviewCategory, boardSizeToSend);
+    };
+
+    const handleRespondClick = async (accept) => {
+        if (accept && activeProposalKey) {
+            setLocalAcceptedProposalKey(activeProposalKey);
+        } else if (!accept) {
+            setLocalAcceptedProposalKey('');
+        }
+
+        if (typeof onRespondCategory !== 'function') {
+            console.warn('CategorySelector: onRespondCategory prop is missing.');
+            return;
+        }
+
+        setIsSubmittingResponse(true);
+        try {
+            await onRespondCategory(accept);
+        } catch (err) {
+            if (accept) {
+                setLocalAcceptedProposalKey('');
+            }
+            console.error('CategorySelector: failed to respond to category proposal:', err);
+        } finally {
+            setIsSubmittingResponse(false);
+        }
     };
 
     const handleWithdrawProposal = () => {
+        setLocalAcceptedProposalKey('');
         setPreviewCategory(proposedCategory);
         if (typeof onCancelProposal === 'function') {
             onCancelProposal();
@@ -268,15 +447,34 @@ function CategorySelector({
     );
 
     if (proposedCategory) {
+        const isWaitingView = isMyProposal || hasResponderAccepted;
+
         return (
             <>
                 <section
-                    className={`panel category-proposal ${isMyProposal ? 'category-proposal--waiting' : 'category-proposal--action-required'}`}
+                    className={`panel category-proposal ${isWaitingView ? 'category-proposal--waiting' : 'category-proposal--action-required'}`}
                     aria-live="polite"
                 >
-                    <span className="category-proposal__badge">
-                        {isMyProposal ? 'PROPOSAL SENT • WAITING' : 'ACTION REQUIRED • REVIEW DECK'}
-                    </span>
+                    <div
+                        className="category-proposal__top-row"
+                        style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.6rem', flexWrap: 'wrap', marginBottom: '0.5rem' }}
+                    >
+                        <span className="category-proposal__badge">
+                            {isMyProposal
+                                ? 'WAITING FOR OTHER PLAYERS'
+                                : hasResponderAccepted
+                                    ? 'ACCEPTED • WAITING FOR OTHER PLAYERS'
+                                    : 'ACTION REQUIRED • REVIEW DECK'}
+                        </span>
+                        <span
+                            className="category-proposal__counter category-preview__count-pill"
+                            data-testid="category-acceptance-counter"
+                            aria-label={`${acceptedRespondersCount} of ${requiredAcceptances} players accepted`}
+                        >
+                            {acceptedRespondersCount} / {requiredAcceptances} accepted
+                        </span>
+                    </div>
+
                     <p className="category-proposal__message">
                         <strong>{isMyProposal ? 'You' : proposerName}</strong> suggested{' '}
                         <span>{previewLabel}</span>
@@ -286,11 +484,27 @@ function CategorySelector({
                             <span className="category-proposal__count"> ({previewCount} cards)</span>
                         ) : null}
                     </p>
+
                     <p className="category-proposal__waiting">
                         {isMyProposal
-                            ? `Waiting for ${responderName} to accept or decline...`
-                            : `Accept to start picking secret cards, or decline to pick another category.`}
+                            ? `Waiting for ${pendingSummary} to either accept or decline (${acceptedRespondersCount} / ${requiredAcceptances} accepted).`
+                            : hasResponderAccepted
+                                ? `Waiting for ${pendingSummary} to either accept or decline (${acceptedRespondersCount} / ${requiredAcceptances} accepted).`
+                                : `Accept to start picking secret cards, or decline to pick another category (${acceptedRespondersCount} / ${requiredAcceptances} accepted).`}
                     </p>
+
+                    {otherPlayers.length > 0 && (
+                        <div className="category-proposal__voters">
+                            <span className="category-proposal__voter-group">
+                                Accepted ({acceptedRespondersCount}/{requiredAcceptances}):{' '}
+                                <strong>{acceptedNames.length > 0 ? acceptedNames.join(', ') : 'None yet'}</strong>
+                            </span>
+                            <span className="category-proposal__voter-group">
+                                Waiting on ({Math.max(0, requiredAcceptances - acceptedRespondersCount)}/{requiredAcceptances}):{' '}
+                                <strong>{pendingNames.length > 0 ? pendingNames.join(', ') : 'None'}</strong>
+                            </span>
+                        </div>
+                    )}
 
                     <div className="category-preview__actions">
                         {isMyProposal ? (
@@ -301,26 +515,26 @@ function CategorySelector({
                             >
                                 Withdraw &amp; Change Category
                             </button>
-                        ) : (
+                        ) : !hasResponderAccepted ? (
                             <>
                                 <button
                                     type="button"
                                     className="category-preview__respond category-preview__respond--accept"
-                                    onClick={() => onRespondCategory(true)}
+                                    onClick={() => handleRespondClick(true)}
                                     disabled={!canRespond}
                                 >
-                                    Accept Category
+                                    {isSubmittingResponse ? 'Accepting...' : 'Accept Category'}
                                 </button>
                                 <button
                                     type="button"
                                     className="category-preview__respond category-preview__respond--decline"
-                                    onClick={() => onRespondCategory(false)}
+                                    onClick={() => handleRespondClick(false)}
                                     disabled={!canRespond}
                                 >
                                     Decline
                                 </button>
                             </>
-                        )}
+                        ) : null}
                     </div>
                 </section>
 
@@ -341,7 +555,7 @@ function CategorySelector({
                         </div>
                         <p>
                             {isMyProposal
-                                ? `You proposed this deck to ${responderName}.`
+                                ? `You proposed this deck to ${pendingSummary}.`
                                 : `Inspect the cards below and decide whether to play with ${previewLabel}.`}
                         </p>
                     </div>
@@ -361,7 +575,7 @@ function CategorySelector({
                 <div className="panel-heading">
                     <div>
                         <h2>Choose &amp; suggest a category</h2>
-                        <p>Click any category to open a preview pop-up before proposing to {joinerName || 'your opponent'}.</p>
+                        <p>Click any category to open a preview pop-up before proposing to {joinerName || 'everyone in the room'}.</p>
                     </div>
                 </div>
 
@@ -448,7 +662,7 @@ function CategorySelector({
                                         </span>
                                     )}
                                 </div>
-                                <p>Inspect the cards below, then suggest this category to {joinerName || 'your opponent'}.</p>
+                                <p>Inspect the cards below, then suggest this category to {joinerName || 'everyone in the room'}.</p>
                             </div>
                             <button
                                 type="button"
@@ -495,7 +709,7 @@ function CategorySelector({
                                 type="button"
                                 className="primary-button"
                                 onClick={handleSuggestClick}
-                                disabled={!canRespond}
+                                disabled={previewStatus !== 'loaded' || previewCards.length === 0}
                             >
                                 Suggest {previewLabel}
                                 {boardSizeOptions.length > 0

@@ -170,10 +170,20 @@ function GuessWhoContent() {
 
     const activeRoomSession = roomSession?.playerName === currentUser ? roomSession : null;
     const myPlayerId = roomState?.playerId || activeRoomSession?.playerId || '';
+    const myRole = roomState?.role || activeRoomSession?.role;
     const players = Array.isArray(roomState?.players) ? roomState.players : [];
     const opponents = players.filter(
         p => String(p?.playerId ?? p?.PlayerId ?? '').toLowerCase() !== String(myPlayerId).toLowerCase()
     );
+    const opponentsLabel = opponents.map(o => o?.name || o?.Name).filter(Boolean).join(', ');
+
+    const isQuestionAskedByMe = (q) => {
+        const askerId = String(q?.askedByPlayerId ?? q?.AskedByPlayerId ?? '');
+        if (askerId && myPlayerId) {
+            return askerId.toLowerCase() === String(myPlayerId).toLowerCase();
+        }
+        return (q?.askedByRole || q?.AskedByRole || q?.playerId || q?.PlayerId) === myRole;
+    };
 
     useEffect(() => {
         const availableIds = opponents.map(o => String(o?.playerId ?? o?.PlayerId ?? ''));
@@ -189,7 +199,11 @@ function GuessWhoContent() {
         const alreadyGuessed = new Set((me?.guessedTargetPlayerIds ?? me?.GuessedTargetPlayerIds ?? []).map(String));
         const unguessed = opponents.find(o => !alreadyGuessed.has(String(o?.playerId ?? o?.PlayerId ?? '')));
         const nextGuessId = String(unguessed?.playerId ?? unguessed?.PlayerId ?? availableIds[0]);
-        if (!selectedGuessTargetId || !availableIds.includes(selectedGuessTargetId)) {
+        if (
+            !selectedGuessTargetId ||
+            !availableIds.includes(selectedGuessTargetId) ||
+            alreadyGuessed.has(selectedGuessTargetId)
+        ) {
             setSelectedGuessTargetId(nextGuessId);
         }
 
@@ -315,10 +329,7 @@ function GuessWhoContent() {
 
     useEffect(() => {
         const history = Array.isArray(roomState?.questionHistory) ? roomState.questionHistory : [];
-        const role = roomState?.role || activeRoomSession?.role;
-        const myQuestions = history.filter(
-            q => (q?.askedByRole || q?.AskedByRole || q?.playerId || q?.PlayerId) === role
-        );
+        const myQuestions = history.filter(isQuestionAskedByMe);
 
         if (!activeRoomSession || myQuestions.length === 0) {
             prevMyHistoryCountRef.current = 0;
@@ -330,9 +341,12 @@ function GuessWhoContent() {
             const latest = myQuestions[myQuestions.length - 1];
             const rawAnswer = latest?.answer ?? latest?.Answer ?? '';
             const isTrue = String(rawAnswer).toLowerCase() === 'true';
-            const opponentLabel = opponents.length === 1
-                ? (opponents[0]?.name || opponents[0]?.Name || 'Opponent')
-                : 'Opponent';
+            const targetId = latest?.targetPlayerId ?? latest?.TargetPlayerId ?? '';
+            const opponentLabel = targetId
+                ? getPlayerNameById(targetId)
+                : opponents.length === 1
+                    ? (opponents[0]?.name || opponents[0]?.Name || 'Opponent')
+                    : 'Opponent';
 
             setAnswerPopup({
                 id: Date.now(),
@@ -346,7 +360,9 @@ function GuessWhoContent() {
         prevMyHistoryCountRef.current = myQuestions.length;
     }, [
         roomState?.questionHistory,
-        roomState?.role,
+        myPlayerId,
+        myRole,
+        players,
         opponents,
         activeRoomSession,
     ]);
@@ -677,7 +693,6 @@ function GuessWhoContent() {
         !isGameOver &&
         (isPickingCategory || isPickingTarget || isPlaying);
     const hasSelectedTarget = Boolean(roomState?.hasSelectedTarget);
-    const myRole = roomState?.role || activeRoomSession?.role;
 
     const rematchAcceptedIds = new Set(
         (roomState?.rematchAcceptedPlayerIds ?? roomState?.RematchAcceptedPlayerIds ?? []).map(String)
@@ -713,6 +728,10 @@ function GuessWhoContent() {
 
     const activeTurnName = getPlayerNameById(currentTurnPlayerId, currentTurnRole);
     const pendingTargetName = getPlayerNameById(pendingTargetId);
+    const pendingAskerName = getPlayerNameById(pendingAskerId, roomState?.pendingQuestionAskedByRole);
+    const selectedQuestionTargetName = getPlayerNameById(selectedQuestionTargetId);
+    const selectedGuessTargetName = getPlayerNameById(selectedGuessTargetId);
+
     const turnCountdownLabel = roomState?.pendingQuestion
         ? iAskedPending
             ? `${pendingTargetName || 'Opponent'} is answering`
@@ -753,9 +772,7 @@ function GuessWhoContent() {
         : Math.max(0, totalCardsCount - peekOpponentOpenCount);
 
     const rawHistory = Array.isArray(roomState?.questionHistory) ? roomState.questionHistory : [];
-    const myFilteredHistory = rawHistory.filter(
-        q => (q?.askedByRole || q?.AskedByRole || q?.playerId || q?.PlayerId) === myRole
-    );
+    const myFilteredHistory = rawHistory.filter(isQuestionAskedByMe);
 
     const winnerPlayerId = roomState?.winnerPlayerId ?? roomState?.WinnerPlayerId ?? '';
     const didIWin = winnerPlayerId && myPlayerId
@@ -1110,12 +1127,19 @@ function GuessWhoContent() {
             ) : !selectedCategory || roomState?.status === 'WaitingForCategory' || roomState?.status === 'CategoryProposed' ? (
                 <CategorySelector
                     categories={categories}
-                    proposedCategory={roomState?.proposedCategory}
+                    proposedCategory={roomState?.proposedCategory ?? roomState?.ProposedCategory}
                     proposedBoardSize={roomState?.proposedBoardSize ?? roomState?.ProposedBoardSize}
-                    proposedCategoryByRole={roomState?.proposedCategoryByRole}
+                    proposedCategoryByRole={roomState?.proposedCategoryByRole ?? roomState?.ProposedCategoryByRole}
+                    proposedCategoryByPlayerId={roomState?.proposedCategoryByPlayerId ?? roomState?.ProposedCategoryByPlayerId}
+                    categoryAcceptedPlayerIds={roomState?.categoryAcceptedPlayerIds ?? roomState?.CategoryAcceptedPlayerIds ?? []}
+                    hasAcceptedProposedCategory={Boolean(roomState?.hasAcceptedProposedCategory ?? roomState?.HasAcceptedProposedCategory)}
+                    players={players}
+                    playersCount={roomState?.playersCount ?? roomState?.PlayersCount ?? players.length}
+                    targetPlayerCount={roomState?.targetPlayerCount ?? roomState?.TargetPlayerCount ?? targetPlayerCount}
+                    playerId={myPlayerId}
                     myRole={myRole}
-                    creatorName={roomState?.creatorName}
-                    joinerName={roomState?.joinerName}
+                    creatorName={roomState?.creatorName ?? roomState?.CreatorName}
+                    joinerName={opponentsLabel || roomState?.joinerName || roomState?.JoinerName}
                     onProposeCategory={handleProposeCategory}
                     onRespondCategory={handleRespondCategory}
                 />
@@ -1125,7 +1149,7 @@ function GuessWhoContent() {
                     categoryLabel={`${selectedCategory} (${totalCardsCount} shuffled cards)`}
                     selectedCardId={lockedTargetId}
                     isLockedIn={hasSelectedTarget || isSubmitting}
-                    opponentName={opponents.map(o => o?.name || o?.Name).filter(Boolean).join(', ') || 'Opponents'}
+                    opponentName={opponentsLabel || 'Opponents'}
                     onSelectCard={(card) => setSelectedTargetId(card.id)}
                     onConfirmSecretCard={handleConfirmSecretCard}
                 />
@@ -1232,6 +1256,7 @@ function GuessWhoContent() {
                     {showGuessModal && canMakeGuess && (
                         <GuessModal
                             opponentCards={safeCards}
+                            targetOpponentName={selectedGuessTargetName}
                             onGuessSubmit={handleGuessSubmit}
                             onClose={() => setShowGuessModal(false)}
                         />
@@ -1259,9 +1284,10 @@ function GuessWhoContent() {
                             <QuestionPanel
                                 questionInput={questionInput}
                                 pendingQuestion={roomState?.pendingQuestion}
-                                pendingQuestionAskedByRole={roomState?.pendingQuestionAskedByRole}
-                                myRole={myRole}
-                                currentTurnRole={currentTurnRole}
+                                isMyTurnToAsk={isMyTurn && !roomState?.pendingQuestion}
+                                isMyTurnToAnswer={isMyPendingAnswer}
+                                targetOpponentName={opponents.length > 1 ? selectedQuestionTargetName : ''}
+                                askerName={pendingAskerName}
                                 onQuestionChange={setQuestionInput}
                                 onSendQuestion={handleSendQuestion}
                                 onAnswerQuestion={handleAnswerQuestion}

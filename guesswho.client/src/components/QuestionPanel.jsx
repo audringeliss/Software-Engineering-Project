@@ -3,24 +3,22 @@ import React from 'react';
 function QuestionPanel({
     questionInput,
     pendingQuestion,
-    pendingQuestionAskedByRole,
-    myRole,
-    currentTurnRole,
+    isMyTurnToAsk,
+    isMyTurnToAnswer,
+    targetOpponentName = '',
+    askerName = 'Opponent',
     onQuestionChange,
     onSendQuestion,
     onAnswerQuestion,
     myTargetCard,
 }) {
-    const isMyTurnToAsk = myRole === currentTurnRole && !pendingQuestion;
-    const isMyTurnToAnswer = pendingQuestion && pendingQuestionAskedByRole !== myRole;
-
     return (
         <div className="question-panel">
             {/* Ask Section (Shown when it's your turn to ask) */}
             <section className="panel question-panel__ask" style={{ opacity: isMyTurnToAsk ? 1 : 0.6 }}>
                 <div className="panel-heading">
                     <div>
-                        <h2>Ask a question</h2>
+                        <h2>Ask a question{targetOpponentName ? ` to ${targetOpponentName}` : ''}</h2>
                         <p>{isMyTurnToAsk ? "It's your turn to ask!" : "Waiting for turn or pending answer..."}</p>
                     </div>
                 </div>
@@ -56,7 +54,7 @@ function QuestionPanel({
                 </div>
             </section>
 
-            {/* Answer Modal Overlay (Shown in front of everything when opponent asks a question) */}
+            {/* Answer Modal Overlay (Shown in front of everything when asked a question) */}
             {isMyTurnToAnswer && (
                 <div className="modal-overlay" style={{
                     position: 'fixed',
@@ -83,7 +81,7 @@ function QuestionPanel({
                         <div className="panel-heading" style={{ textAlign: 'center', marginBottom: '20px' }}>
                             <div>
                                 <h2>Answer the question</h2>
-                                <p>Your opponent is waiting for your answer.</p>
+                                <p>{askerName} is waiting for your answer.</p>
                             </div>
                         </div>
 
@@ -104,11 +102,11 @@ function QuestionPanel({
                                     <img
                                         src={myTargetCard.imageUrl}
                                         alt={myTargetCard.name}
-                                        style={{ 
-                                            width: '190px', 
-                                            height: '190px', 
-                                            borderRadius: '10px', 
-                                            objectFit: 'cover', 
+                                        style={{
+                                            width: '190px',
+                                            height: '190px',
+                                            borderRadius: '10px',
+                                            objectFit: 'cover',
                                             marginBottom: '10px',
                                             boxShadow: '0 8px 16px rgba(0,0,0,0.4)'
                                         }}

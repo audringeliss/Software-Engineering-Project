@@ -56,6 +56,7 @@ function QnaHistory({ qnaHistory }) {
                 {qnaHistory.map((item, index) => {
                     const questionText = item.question || item.Question;
                     const answerText = item.answer || item.Answer;
+                    const targetName = item.targetPlayerName || item.TargetPlayerName || '';
                     const isTrue = answerText?.toLowerCase() === 'true';
 
                     const cardBg = isTrue ? 'rgba(22, 163, 74, 0.25)' : 'rgba(220, 38, 38, 0.25)';
@@ -64,8 +65,10 @@ function QnaHistory({ qnaHistory }) {
                     return (
                         <div key={index} className="qna-history-card" style={{
                             display: 'flex',
+                            flexDirection: 'column',
                             alignItems: 'center',
                             justifyContent: 'center',
+                            gap: '6px',
                             textAlign: 'center',
                             padding: '12px 14px',
                             backgroundColor: cardBg,
@@ -73,6 +76,17 @@ function QnaHistory({ qnaHistory }) {
                             border: `1px solid ${cardBorder}`,
                             boxShadow: '0 4px 12px rgba(0, 0, 0, 0.3)'
                         }}>
+                            {targetName && (
+                                <span style={{
+                                    fontSize: '11px',
+                                    fontWeight: '700',
+                                    letterSpacing: '0.05em',
+                                    textTransform: 'uppercase',
+                                    color: '#cbd5e1'
+                                }}>
+                                    To {targetName}
+                                </span>
+                            )}
                             <p style={{
                                 color: '#fff',
                                 fontSize: '14px',

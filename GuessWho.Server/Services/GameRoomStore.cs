@@ -36,6 +36,7 @@ public sealed class GameRoomStore
                 Code = code,
                 GameMode = string.IsNullOrWhiteSpace(gameMode) ? "EveryoneVsEveryone" : gameMode.Trim(),
                 TargetPlayerCount = desiredSize,
+                Status = "WaitingForPlayer",
                 CreatedAt = DateTime.UtcNow,
                 LastActivityAt = DateTime.UtcNow
             };
@@ -110,7 +111,7 @@ public sealed class GameRoomStore
             room.SyncLegacySeatFields();
             if (room.Players.Count >= capacity)
             {
-                room.Status = "WaitingForTarget";
+                room.Status = "WaitingForCategory";
             }
 
             room.LastActivityAt = DateTime.UtcNow;
@@ -138,16 +139,13 @@ public sealed class GameRoomStore
             }
 
             room.TargetPlayerCount = room.Players.Count;
-            room.Status = "WaitingForTarget";
+            room.Status = "WaitingForCategory";
             room.LastActivityAt = DateTime.UtcNow;
             Save(room);
             return true;
         }
     }
 
-    /// <summary>
-    /// Executes a mutation action and persists the room state atomically under a single lock per room.
-    /// </summary>
     public T? ExecuteAtomic<T>(string code, Func<GameRoom, T> action)
     {
         var room = Find(code);
@@ -257,6 +255,9 @@ public sealed class GameRoomStore
                 history.Question = entry.Question;
                 history.Answer = entry.Answer;
                 history.AskedByRole = entry.AskedByRole;
+                history.AskedByPlayerId = entry.AskedByPlayerId;
+                history.TargetPlayerId = entry.TargetPlayerId;
+                history.TargetPlayerName = entry.TargetPlayerName;
                 if (index >= historyEntities.Count)
                 {
                     session.QuestionHistory.Add(history);
@@ -442,9 +443,12 @@ public sealed class GameRoomStore
             foreach (var history in session.QuestionHistory.OrderBy(history => history.Sequence))
             {
                 room.QuestionHistory.Add(new RoomQuestionHistoryResponse(
-                    history.Question,
-                    history.Answer,
-                    history.AskedByRole));
+                    Question: history.Question,
+                    Answer: history.Answer,
+                    AskedByRole: history.AskedByRole,
+                    AskedByPlayerId: history.AskedByPlayerId,
+                    TargetPlayerId: history.TargetPlayerId,
+                    TargetPlayerName: history.TargetPlayerName));
             }
 
             foreach (var completedGame in JsonSerializer.Deserialize<List<CompletedGameRecord>>(session.CompletedGamesJson)
