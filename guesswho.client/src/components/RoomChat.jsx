@@ -80,9 +80,6 @@ export default function RoomChat({ roomCode, playerId }) {
         <details className="room-chat panel" open>
             <summary className="room-chat__summary">
                 <span>Room Chat</span>
-                <span className={`room-chat__status ${isConnected ? 'room-chat__status--connected' : ''}`}>
-                    {isConnected ? 'Connected' : 'Connecting...'}
-                </span>
             </summary>
             <div className="room-chat__messages" aria-live="polite" aria-label="Room chat messages">
                 {messages.length === 0 && <p className="room-chat__empty">No messages yet. Say hello!</p>}
