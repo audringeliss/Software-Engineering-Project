@@ -1,4 +1,4 @@
-import { Component, useEffect, useRef, useState } from 'react';
+import { Component, useCallback, useEffect, useRef, useState } from 'react';
 import './App.css';
 import Auth from './components/Auth';
 import CardGrid from './components/CardGrid';
@@ -9,8 +9,10 @@ import QuestionPanel from './components/QuestionPanel';
 import RoomLobby from './components/RoomLobby';
 import GuessModal from './components/GuessModal';
 import RoomChat from './components/RoomChat';
+import StatisticsPanel from './components/StatisticsPanel';
 
 const ROOM_SESSION_KEY = 'guesswhoRoomSession';
+const PLAYER_STATS_STORAGE_PREFIX = 'guesswhoPlayerStats:';
 const POPUP_DURATION_MS = 8000;
 const WRONG_GUESS_POPUP_MS = 5000;
 const MAX_TURN_SECONDS = 60;
@@ -118,10 +120,34 @@ function getSavedRoomSession() {
     }
 }
 
+function getPlayerStatsStorageKey(playerName) {
+    return `${PLAYER_STATS_STORAGE_PREFIX}${encodeURIComponent(playerName.trim().toLowerCase())}`;
+}
+
+function readPlayerMatches(playerName) {
+    const raw = localStorage.getItem(getPlayerStatsStorageKey(playerName));
+    if (!raw) return [];
+
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) {
+        throw new Error('Saved player statistics have an invalid format.');
+    }
+
+    return parsed.filter(match =>
+        match &&
+        typeof match.matchId === 'string' &&
+        typeof match.won === 'boolean' &&
+        Number.isFinite(match.questionsAsked)
+    );
+}
+
 function GuessWhoContent() {
     const [currentUser, setCurrentUser] = useState(null);
     const [roomSession, setRoomSession] = useState(getSavedRoomSession);
     const [roomState, setRoomState] = useState(null);
+    const [playerMatches, setPlayerMatches] = useState([]);
+    const [statisticsError, setStatisticsError] = useState('');
+    const [showStatistics, setShowStatistics] = useState(false);
     const [categories, setCategories] = useState([]);
     const [selectedCategory, setSelectedCategory] = useState('');
     const [cards, setCards] = useState([]);
@@ -245,19 +271,72 @@ function GuessWhoContent() {
     const activeRoomSession = roomSession?.playerName === currentUser ? roomSession : null;
     const myPlayerId = roomState?.playerId || activeRoomSession?.playerId || '';
     const myRole = roomState?.role || activeRoomSession?.role;
+    const activeRoomCode = activeRoomSession?.roomCode;
     const players = Array.isArray(roomState?.players) ? roomState.players : [];
     const opponents = players.filter(
         p => String(p?.playerId ?? p?.PlayerId ?? '').toLowerCase() !== String(myPlayerId).toLowerCase()
     );
     const opponentsLabel = opponents.map(o => o?.name || o?.Name).filter(Boolean).join(', ');
 
-    const isQuestionAskedByMe = (q) => {
+    const isQuestionAskedByMe = useCallback((q) => {
         const askerId = String(q?.askedByPlayerId ?? q?.AskedByPlayerId ?? '');
         if (askerId && myPlayerId) {
             return askerId.toLowerCase() === String(myPlayerId).toLowerCase();
         }
         return (q?.askedByRole || q?.AskedByRole || q?.playerId || q?.PlayerId) === myRole;
-    };
+    }, [myPlayerId, myRole]);
+    const closeStatistics = useCallback(() => setShowStatistics(false), []);
+
+    useEffect(() => {
+        if (!currentUser || !activeRoomCode || roomState?.status !== 'GameOver' || !myPlayerId) return;
+
+        const completedState = latestRoomStateRef.current;
+        if (!completedState) return;
+        const winnerPlayerId = String(completedState.winnerPlayerId ?? completedState.WinnerPlayerId ?? '');
+        const winnerRole = completedState.winnerRole ?? completedState.WinnerRole;
+        if (!winnerPlayerId && !winnerRole) return;
+
+        const roundNumber = completedState.roundNumber ?? completedState.RoundNumber ?? 1;
+        const matchId = `${activeRoomCode}:${roundNumber}:${myPlayerId}`;
+        const questionHistory = Array.isArray(completedState.questionHistory) ? completedState.questionHistory : [];
+        const completedPlayers = Array.isArray(completedState.players) ? completedState.players : [];
+        const opponentNames = completedPlayers
+            .filter(player => String(player?.playerId ?? player?.PlayerId ?? '').toLowerCase() !== myPlayerId.toLowerCase())
+            .map(player => player?.name ?? player?.Name)
+            .filter(Boolean);
+
+        const match = {
+            matchId,
+            won: winnerPlayerId
+                ? winnerPlayerId.toLowerCase() === myPlayerId.toLowerCase()
+                : winnerRole === myRole,
+            questionsAsked: questionHistory.filter(isQuestionAskedByMe).length,
+            opponentName: opponentNames.join(', ') || 'Opponent',
+            completedAt: new Date().toISOString(),
+        };
+
+        try {
+            const savedMatches = readPlayerMatches(currentUser);
+            if (savedMatches.some(savedMatch => savedMatch.matchId === matchId)) {
+                return;
+            }
+
+            const updatedMatches = [match, ...savedMatches];
+            localStorage.setItem(getPlayerStatsStorageKey(currentUser), JSON.stringify(updatedMatches));
+            setPlayerMatches(updatedMatches);
+            setStatisticsError('');
+        } catch (error) {
+            console.error('Completed match statistics could not be saved:', error);
+            setStatisticsError('This match could not be saved to your browser statistics.');
+        }
+    }, [
+        activeRoomCode,
+        currentUser,
+        isQuestionAskedByMe,
+        myPlayerId,
+        myRole,
+        roomState?.status,
+    ]);
 
     useEffect(() => {
         const availableIds = opponents.map(o => String(o?.playerId ?? o?.PlayerId ?? ''));
@@ -548,6 +627,17 @@ function GuessWhoContent() {
         } catch {
             setGameError('Could not copy the room code.');
         }
+    };
+
+    const openStatistics = () => {
+        try {
+            setPlayerMatches(readPlayerMatches(currentUser));
+        } catch (error) {
+            console.error('Player statistics could not be loaded:', error);
+            setPlayerMatches([]);
+            setStatisticsError('Saved statistics could not be loaded from this browser.');
+        }
+        setShowStatistics(true);
     };
 
     const handleStartMatch = async () => {
@@ -1107,6 +1197,13 @@ function GuessWhoContent() {
 
             <div className="game-nav-bar">
                 <div className="nav-left-group">
+                    <button
+                        type="button"
+                        className="reset-board-btn"
+                        onClick={openStatistics}
+                    >
+                        My Stats
+                    </button>
                     {activeRoomSession && (
                         <>
                             {isPlaying && (
@@ -1125,7 +1222,16 @@ function GuessWhoContent() {
                     <span className="profile-badge">
                         {currentUser}
                     </span>
-                    <button type="button" className="change-deck-btn" onClick={() => setCurrentUser(null)}>
+                    <button
+                        type="button"
+                        className="change-deck-btn"
+                        onClick={() => {
+                            setShowStatistics(false);
+                            setPlayerMatches([]);
+                            setStatisticsError('');
+                            setCurrentUser(null);
+                        }}
+                    >
                         Log Out
                     </button>
                 </div>
@@ -1276,6 +1382,13 @@ function GuessWhoContent() {
                     </div>
 
                     <div className="game-over-actions">
+                        <button
+                            type="button"
+                            className="reset-board-btn"
+                            onClick={openStatistics}
+                        >
+                            View My Stats
+                        </button>
                         <button
                             type="button"
                             className="primary-button"
@@ -1544,6 +1657,15 @@ function GuessWhoContent() {
                         secretCardId={rawMyTarget?.id ?? rawMyTarget?.Id}
                     />
                 </>
+            )}
+
+            {showStatistics && (
+                <StatisticsPanel
+                    matches={playerMatches}
+                    playerName={currentUser}
+                    error={statisticsError}
+                    onClose={closeStatistics}
+                />
             )}
         </div>
     );

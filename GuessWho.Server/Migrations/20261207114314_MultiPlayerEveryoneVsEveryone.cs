@@ -49,6 +49,27 @@ namespace GuessWho.Server.Migrations
                 nullable: false,
                 defaultValue: 0);
 
+            migrationBuilder.Sql("""
+                WITH "RankedPlayers" AS (
+                    SELECT "PlayerId",
+                           ROW_NUMBER() OVER (
+                               PARTITION BY "RoomCode"
+                               ORDER BY CASE LOWER("Role")
+                                   WHEN 'creator' THEN 0
+                                   WHEN 'joiner' THEN 1
+                                   ELSE 2
+                               END, "Role", "PlayerId"
+                           ) - 1 AS "SeatIndex"
+                    FROM "RoomPlayers"
+                )
+                UPDATE "RoomPlayers"
+                SET "SeatIndex" = (
+                    SELECT "SeatIndex"
+                    FROM "RankedPlayers"
+                    WHERE "RankedPlayers"."PlayerId" = "RoomPlayers"."PlayerId"
+                );
+                """);
+
             migrationBuilder.AddColumn<string>(
                 name: "TargetCardId",
                 table: "RoomPlayers",
