@@ -20,6 +20,7 @@ builder.Services.AddSingleton<GameRoomStore>();
 builder.Services.AddSingleton<RoomActionExecutor<GameRoom>>();
 builder.Services.AddSingleton<GameTurnNotifier>();
 builder.Services.AddHostedService<GameTurnTimerService>();
+builder.Services.AddHostedService<GameDisconnectionService>();
 
 builder.Services.AddCors(options =>
 {

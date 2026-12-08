@@ -16,10 +16,28 @@ public class GameHub : Hub
         _turnNotifier = turnNotifier;
     }
 
+    public override Task OnConnectedAsync()
+    {
+        _roomStore.ConnectionOpened(Context.ConnectionId);
+        return base.OnConnectedAsync();
+    }
+
+    public override Task OnDisconnectedAsync(Exception? exception)
+    {
+        _roomStore.ConnectionClosed(Context.ConnectionId);
+        return base.OnDisconnectedAsync(exception);
+    }
+
     public async Task JoinRoom(string roomCode, string playerId)
     {
         var room = GetRoomForPlayer(roomCode, playerId);
+        if (!_roomStore.ConnectPlayer(room.Code, playerId, Context.ConnectionId))
+        {
+            throw new HubException("This connection cannot rejoin the room.");
+        }
+
         await Groups.AddToGroupAsync(Context.ConnectionId, room.Code);
+        await _turnNotifier.BroadcastAsync(room);
     }
 
     public async Task SendRoomMessage(string roomCode, string playerId, string text)
