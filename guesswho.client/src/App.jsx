@@ -1199,10 +1199,11 @@ function GuessWhoContent() {
                 <div className="nav-left-group">
                     <button
                         type="button"
-                        className="reset-board-btn"
+                        className="reset-board-btn statistics-trigger"
                         onClick={openStatistics}
                     >
-                        My Stats
+                        <span className="statistics-trigger__icon" aria-hidden="true">📊</span>
+                        <span>My Stats</span>
                     </button>
                     {activeRoomSession && (
                         <>
@@ -1384,10 +1385,11 @@ function GuessWhoContent() {
                     <div className="game-over-actions">
                         <button
                             type="button"
-                            className="reset-board-btn"
+                            className="reset-board-btn statistics-trigger"
                             onClick={openStatistics}
                         >
-                            View My Stats
+                            <span className="statistics-trigger__icon" aria-hidden="true">📊</span>
+                            <span>View My Stats</span>
                         </button>
                         <button
                             type="button"

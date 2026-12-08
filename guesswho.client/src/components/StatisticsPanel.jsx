@@ -13,7 +13,8 @@ export default function StatisticsPanel({ matches, playerName, error, onClose })
     const wins = matches.filter(match => match.won).length;
     const losses = totalMatches - wins;
     const questionsAsked = matches.reduce((total, match) => total + match.questionsAsked, 0);
-    const winRate = totalMatches ? `${Math.round((wins / totalMatches) * 100)}%` : '—';
+    const winRateValue = totalMatches ? Math.round((wins / totalMatches) * 100) : 0;
+    const winRate = totalMatches ? `${winRateValue}%` : '—';
     const averageQuestions = totalMatches ? (questionsAsked / totalMatches).toFixed(1) : '—';
 
     useEffect(() => {
@@ -38,7 +39,10 @@ export default function StatisticsPanel({ matches, playerName, error, onClose })
             <section className="statistics-panel">
                 <header className="statistics-panel__header">
                     <div>
-                        <span className="statistics-panel__eyebrow">PLAYER STATISTICS</span>
+                        <span className="statistics-panel__eyebrow">
+                            <span aria-hidden="true">📈</span>
+                            PLAYER STATISTICS
+                        </span>
                         <h2 id="statistics-title">{playerName}&apos;s performance</h2>
                         <p>Your results at a glance.</p>
                     </div>
@@ -57,19 +61,48 @@ export default function StatisticsPanel({ matches, playerName, error, onClose })
 
                 <dl className="statistics-grid">
                     <div className="statistics-card statistics-card--primary">
-                        <dt>Total matches</dt>
+                        <div className="statistics-card__heading">
+                            <span className="statistics-card__icon statistics-card__icon--matches" aria-hidden="true">🎮</span>
+                            <dt>Total matches</dt>
+                        </div>
                         <dd>{totalMatches}</dd>
-                        <span>{wins} wins · {losses} losses</span>
+                        <div className="statistics-card__support">
+                            <span>{wins} wins <span aria-hidden="true">·</span> {losses} losses</span>
+                            <div className="statistics-card__outcome-bar" aria-hidden="true">
+                                <span className="statistics-card__outcome-wins" style={{ width: `${totalMatches ? winRateValue : 0}%` }} />
+                                <span className="statistics-card__outcome-losses" style={{ width: `${totalMatches ? 100 - winRateValue : 0}%` }} />
+                            </div>
+                        </div>
                     </div>
-                    <div className="statistics-card">
-                        <dt>Win rate</dt>
+                    <div className="statistics-card statistics-card--win-rate">
+                        <div className="statistics-card__heading">
+                            <span className="statistics-card__icon statistics-card__icon--wins" aria-hidden="true">🏆</span>
+                            <dt>Win rate</dt>
+                        </div>
                         <dd>{winRate}</dd>
-                        <span>{totalMatches ? `${wins} of ${totalMatches} matches won` : 'Play a match to get started'}</span>
+                        <div className="statistics-card__support">
+                            <span>{totalMatches ? `${wins} of ${totalMatches} matches won` : 'Play a match to get started'}</span>
+                            <div
+                                className="statistics-card__meter"
+                                role="progressbar"
+                                aria-label="Win rate"
+                                aria-valuemin="0"
+                                aria-valuemax="100"
+                                aria-valuenow={winRateValue}
+                            >
+                                <span style={{ width: `${winRateValue}%` }} />
+                            </div>
+                        </div>
                     </div>
-                    <div className="statistics-card">
-                        <dt>Average questions</dt>
+                    <div className="statistics-card statistics-card--questions">
+                        <div className="statistics-card__heading">
+                            <span className="statistics-card__icon statistics-card__icon--questions" aria-hidden="true">💬</span>
+                            <dt>Average questions</dt>
+                        </div>
                         <dd>{averageQuestions}</dd>
-                        <span>Questions you asked per match</span>
+                        <div className="statistics-card__support">
+                            <span>Questions you asked per match</span>
+                        </div>
                     </div>
                 </dl>
 
@@ -87,6 +120,7 @@ export default function StatisticsPanel({ matches, playerName, error, onClose })
                             {matches.slice(0, 5).map((match) => (
                                 <li className="statistics-match" key={match.matchId}>
                                     <span className={`statistics-match__result ${match.won ? 'statistics-match__result--win' : 'statistics-match__result--loss'}`}>
+                                        <span aria-hidden="true">{match.won ? '✓' : '×'}</span>
                                         {match.won ? 'Won' : 'Lost'}
                                     </span>
                                     <span className="statistics-match__opponent">vs. {match.opponentName || 'Opponent'}</span>
