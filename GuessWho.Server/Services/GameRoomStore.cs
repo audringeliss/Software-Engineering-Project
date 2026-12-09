@@ -10,8 +10,14 @@ namespace GuessWho.Server.Services;
 public sealed class GameRoomStore
 {
     private const string CodeCharacters = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    public static readonly TimeSpan ReconnectionGracePeriod = TimeSpan.FromSeconds(30);
+
     private readonly ConcurrentDictionary<string, GameRoom> _rooms = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, object> _roomLocks = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, byte> _connectedConnections = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, ConnectionMembership> _connectionMemberships = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<PlayerKey, PlayerConnectionState> _playerConnections = new();
+    private readonly ConcurrentDictionary<PlayerKey, byte> _forfeitedPlayers = new();
     private readonly IDbContextFactory<AppDbContext> _dbContextFactory;
 
     public GameRoomStore(IDbContextFactory<AppDbContext> dbContextFactory)
@@ -79,6 +85,142 @@ public sealed class GameRoomStore
     }
 
     public IReadOnlyList<GameRoom> GetRoomsSnapshot() => _rooms.Values.ToList();
+
+    public void ConnectionOpened(string connectionId)
+    {
+        _connectedConnections.TryAdd(connectionId, 0);
+    }
+
+    public bool ConnectPlayer(string roomCode, string playerId, string connectionId)
+    {
+        var room = Find(roomCode);
+        if (room is null || !_connectedConnections.ContainsKey(connectionId))
+        {
+            return false;
+        }
+
+        var roomLock = GetRoomLock(room.Code);
+        lock (roomLock)
+        {
+            room = Find(room.Code);
+            if (room is null ||
+                room.GetPlayerById(playerId) is null ||
+                _forfeitedPlayers.ContainsKey(CreatePlayerKey(room.Code, playerId)))
+            {
+                return false;
+            }
+
+            var membership = new ConnectionMembership(room.Code, playerId);
+            if (_connectionMemberships.TryGetValue(connectionId, out var existingMembership) &&
+                (existingMembership.RoomCode != membership.RoomCode ||
+                 !string.Equals(existingMembership.PlayerId, membership.PlayerId, StringComparison.OrdinalIgnoreCase)))
+            {
+                return false;
+            }
+
+            var key = CreatePlayerKey(room.Code, playerId);
+            if (!_playerConnections.TryGetValue(key, out var state))
+            {
+                state = new PlayerConnectionState();
+                _playerConnections[key] = state;
+            }
+
+            if (state.DisconnectedUntilUtc is DateTime deadline && deadline <= DateTime.UtcNow)
+            {
+                return false;
+            }
+
+            state.ConnectionIds.Add(connectionId);
+            state.DisconnectedUntilUtc = null;
+            _connectionMemberships[connectionId] = membership;
+            return true;
+        }
+    }
+
+    public void ConnectionClosed(string connectionId, DateTime? disconnectedAtUtc = null)
+    {
+        _connectedConnections.TryRemove(connectionId, out _);
+        if (!_connectionMemberships.TryRemove(connectionId, out var membership))
+        {
+            return;
+        }
+
+        var roomLock = GetRoomLock(membership.RoomCode);
+        lock (roomLock)
+        {
+            var key = CreatePlayerKey(membership.RoomCode, membership.PlayerId);
+            if (!_playerConnections.TryGetValue(key, out var state))
+            {
+                return;
+            }
+
+            state.ConnectionIds.Remove(connectionId);
+            if (state.ConnectionIds.Count == 0 && !state.IsFinalized)
+            {
+                state.DisconnectedUntilUtc = (disconnectedAtUtc ?? DateTime.UtcNow).Add(ReconnectionGracePeriod);
+            }
+        }
+    }
+
+    public IReadOnlyList<ExpiredPlayerDisconnect> ExpireDisconnectedPlayers(DateTime nowUtc)
+    {
+        var expired = new List<ExpiredPlayerDisconnect>();
+        foreach (var (key, observedState) in _playerConnections.ToArray())
+        {
+            var roomLock = GetRoomLock(key.RoomCode);
+            lock (roomLock)
+            {
+                if (!_playerConnections.TryGetValue(key, out var state) ||
+                    !ReferenceEquals(state, observedState) ||
+                    state.ConnectionIds.Count > 0 ||
+                    state.DisconnectedUntilUtc is not DateTime deadline ||
+                    deadline > nowUtc ||
+                    state.IsFinalized)
+                {
+                    continue;
+                }
+
+                var room = Find(key.RoomCode);
+                var disconnectedPlayer = room?.GetPlayerById(key.PlayerId);
+                if (room is null || disconnectedPlayer is null)
+                {
+                    _playerConnections.TryRemove(key, out _);
+                    continue;
+                }
+
+                if (string.Equals(room.Status, "Playing", StringComparison.OrdinalIgnoreCase))
+                {
+                    var winner = room.GetOrderedPlayers()
+                        .Where(player => !string.Equals(player.PlayerId, disconnectedPlayer.PlayerId, StringComparison.OrdinalIgnoreCase))
+                        .OrderByDescending(player => player.Score)
+                        .ThenBy(player => player.SeatIndex)
+                        .FirstOrDefault();
+
+                    room.Status = "GameOver";
+                    room.WinnerPlayerId = winner?.PlayerId;
+                    room.WinnerRole = winner?.Role;
+                    room.TurnDeadlineAt = null;
+                    room.PendingQuestion = null;
+                    room.PendingQuestionAskedByRole = null;
+                    room.PendingQuestionAskedByPlayerId = null;
+                    room.PendingQuestionTargetPlayerId = null;
+                    room.LastActivityAt = nowUtc;
+                    Save(room);
+
+                    state.IsFinalized = true;
+                    state.DisconnectedUntilUtc = null;
+                    _forfeitedPlayers[key] = 0;
+                    expired.Add(new ExpiredPlayerDisconnect(room, disconnectedPlayer.PlayerId, disconnectedPlayer.Name, false, true));
+                    continue;
+                }
+
+                RemoveRoomLocked(room);
+                expired.Add(new ExpiredPlayerDisconnect(room, disconnectedPlayer.PlayerId, disconnectedPlayer.Name, true, false));
+            }
+        }
+
+        return expired;
+    }
 
     public string? Join(GameRoom room, string playerName)
     {
@@ -467,8 +609,64 @@ public sealed class GameRoomStore
 
             _rooms.AddOrUpdate(room.Code, room, (_, _) =>
                 throw new InvalidOperationException($"Duplicate room code {room.Code} in database."));
+
+            foreach (var player in room.Players)
+            {
+                _playerConnections[CreatePlayerKey(room.Code, player.PlayerId)] = new PlayerConnectionState
+                {
+                    DisconnectedUntilUtc = DateTime.UtcNow.Add(ReconnectionGracePeriod)
+                };
+            }
         }
     }
+
+    private void RemoveRoomLocked(GameRoom room)
+    {
+        using (var db = _dbContextFactory.CreateDbContext())
+        {
+            var storedRoom = db.GameRooms.SingleOrDefault(entity => entity.Code == room.Code);
+            if (storedRoom is not null)
+            {
+                db.GameRooms.Remove(storedRoom);
+                db.SaveChanges();
+            }
+        }
+
+        _rooms.TryRemove(room.Code, out _);
+        var normalizedCode = room.Code.ToUpperInvariant();
+        foreach (var key in _playerConnections.Keys.Where(key => key.RoomCode == normalizedCode).ToList())
+        {
+            _playerConnections.TryRemove(key, out _);
+        }
+
+        foreach (var (connectionId, membership) in _connectionMemberships.ToArray())
+        {
+            if (string.Equals(membership.RoomCode, room.Code, StringComparison.OrdinalIgnoreCase))
+            {
+                _connectionMemberships.TryRemove(connectionId, out _);
+            }
+        }
+    }
+
+    private static PlayerKey CreatePlayerKey(string roomCode, string playerId) =>
+        new(roomCode.ToUpperInvariant(), playerId.ToUpperInvariant());
+
+    private readonly record struct PlayerKey(string RoomCode, string PlayerId);
+    private sealed record ConnectionMembership(string RoomCode, string PlayerId);
+
+    private sealed class PlayerConnectionState
+    {
+        public HashSet<string> ConnectionIds { get; } = new(StringComparer.Ordinal);
+        public DateTime? DisconnectedUntilUtc { get; set; }
+        public bool IsFinalized { get; set; }
+    }
+
+    public sealed record ExpiredPlayerDisconnect(
+        GameRoom Room,
+        string PlayerId,
+        string PlayerName,
+        bool RoomClosed,
+        bool MatchForfeited);
 
     private static void UpdatePlayer(GameRoomEntity roomEntity, RoomPlayerSeat seat)
     {
