@@ -200,10 +200,7 @@ public sealed class GameRoomStore
                     room.WinnerPlayerId = winner?.PlayerId;
                     room.WinnerRole = winner?.Role;
                     room.TurnDeadlineAt = null;
-                    room.PendingQuestion = null;
-                    room.PendingQuestionAskedByRole = null;
-                    room.PendingQuestionAskedByPlayerId = null;
-                    room.PendingQuestionTargetPlayerId = null;
+                    room.ClearPendingQuestion();
                     room.LastActivityAt = nowUtc;
                     Save(room);
 
@@ -375,6 +372,10 @@ public sealed class GameRoomStore
             session.PendingQuestionAskedByRole = room.PendingQuestionAskedByRole;
             session.PendingQuestionAskedByPlayerId = room.PendingQuestionAskedByPlayerId;
             session.PendingQuestionTargetPlayerId = room.PendingQuestionTargetPlayerId;
+            session.PendingQuestionTargetPlayerIdsJson = JsonSerializer.Serialize(room.PendingQuestionTargetPlayerIds);
+            session.PendingQuestionAnsweredPlayerIdsJson = JsonSerializer.Serialize(room.PendingQuestionAnsweredPlayerIds);
+            session.PendingQuestionAnswersJson = JsonSerializer.Serialize(room.PendingQuestionAnswers);
+            session.PlayerBonusPointsJson = JsonSerializer.Serialize(room.PlayerBonusPoints);
             session.LastWrongGuessId = room.LastWrongGuessId;
             session.LastWrongGuessByRole = room.LastWrongGuessByRole;
             session.LastWrongGuessByPlayerId = room.LastWrongGuessByPlayerId;
@@ -515,6 +516,30 @@ public sealed class GameRoomStore
                 WinnerRole = session.WinnerRole,
                 WinnerPlayerId = session.WinnerPlayerId
             };
+
+            var pendingTargetIds = string.IsNullOrWhiteSpace(session.PendingQuestionTargetPlayerIdsJson)
+                ? new List<string>()
+                : (JsonSerializer.Deserialize<List<string>>(session.PendingQuestionTargetPlayerIdsJson) ?? new List<string>());
+            room.PendingQuestionTargetPlayerIds.AddRange(pendingTargetIds);
+
+            var pendingAnsweredIds = string.IsNullOrWhiteSpace(session.PendingQuestionAnsweredPlayerIdsJson)
+                ? new List<string>()
+                : (JsonSerializer.Deserialize<List<string>>(session.PendingQuestionAnsweredPlayerIdsJson) ?? new List<string>());
+            room.PendingQuestionAnsweredPlayerIds.AddRange(pendingAnsweredIds);
+
+            var pendingAnswers = string.IsNullOrWhiteSpace(session.PendingQuestionAnswersJson)
+                ? new List<RoomPollAnswerResponse>()
+                : (JsonSerializer.Deserialize<List<RoomPollAnswerResponse>>(session.PendingQuestionAnswersJson) ?? new List<RoomPollAnswerResponse>());
+            room.PendingQuestionAnswers.AddRange(pendingAnswers);
+
+            var bonusPoints = string.IsNullOrWhiteSpace(session.PlayerBonusPointsJson)
+                ? new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase)
+                : (JsonSerializer.Deserialize<Dictionary<string, int>>(session.PlayerBonusPointsJson)
+                    ?? new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase));
+            foreach (var (pid, pts) in bonusPoints)
+            {
+                room.PlayerBonusPoints[pid] = pts;
+            }
 
             for (var i = 0; i < orderedStoredPlayers.Count; i++)
             {

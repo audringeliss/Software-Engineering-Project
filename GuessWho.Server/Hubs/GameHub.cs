@@ -105,6 +105,20 @@ public class GameHub : Hub
             {
                 guesser.Score += 1;
                 guesser.GuessedTargetPlayerIds.Add(targetOpponent.PlayerId);
+
+                if (r.IsMysteryDetective)
+                {
+                    var questionsAskedByGuesser = r.QuestionHistory.Count(q =>
+                        string.Equals(q.AskedByPlayerId, guesser.PlayerId, StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(q.AskedByRole, guesser.Role, StringComparison.OrdinalIgnoreCase));
+
+                    if (questionsAskedByGuesser <= GameRoom.MysteryDetectiveBonusQuestionThreshold)
+                    {
+                        guesser.Score += GameRoom.MysteryDetectiveBonusPoints;
+                        r.AddBonusPoints(guesser.PlayerId, GameRoom.MysteryDetectiveBonusPoints);
+                    }
+                }
+
                 r.LastWrongGuessId = null;
                 r.LastWrongGuessByRole = null;
                 r.LastWrongGuessByPlayerId = null;
@@ -113,11 +127,18 @@ public class GameHub : Hub
                 r.LastWrongGuessCardName = null;
                 r.LastWrongGuessCardImageUrl = null;
 
-                if (opponents.All(opp => guesser.GuessedTargetPlayerIds.Contains(opp.PlayerId)))
+                bool shouldEndGame = r.IsMysteryDetective
+                    ? r.AllPlayersGuessedAllOpponents()
+                    : opponents.All(opp => guesser.GuessedTargetPlayerIds.Contains(opp.PlayerId));
+
+                if (shouldEndGame)
                 {
+                    var winner = r.IsMysteryDetective
+                        ? (r.DetermineMysteryDetectiveWinner() ?? guesser)
+                        : guesser;
                     r.Status = "GameOver";
-                    r.WinnerRole = guesser.Role;
-                    r.WinnerPlayerId = guesser.PlayerId;
+                    r.WinnerRole = winner.Role;
+                    r.WinnerPlayerId = winner.PlayerId;
                     r.TurnDeadlineAt = null;
                 }
                 else
