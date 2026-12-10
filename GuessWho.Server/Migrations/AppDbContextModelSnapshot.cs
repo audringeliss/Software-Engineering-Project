@@ -144,6 +144,9 @@ namespace GuessWho.Server.Migrations
                     b.Property<string>("ProposedCategoryByRole")
                         .HasColumnType("TEXT");
 
+                    b.Property<int>("QuestionsAskedCount")
+                        .HasColumnType("INTEGER");
+
                     b.Property<string>("RematchAcceptedPlayerIdsJson")
                         .IsRequired()
                         .ValueGeneratedOnAdd()
@@ -189,6 +192,43 @@ namespace GuessWho.Server.Migrations
                     b.HasKey("RoomCode");
 
                     b.ToTable("GameSessions");
+                });
+
+            modelBuilder.Entity("GuessWho.Server.Database.PlayerGameResultEntity", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Category")
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("IsWin")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("QuestionCount")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("RoomCode")
+                        .IsRequired()
+                        .HasMaxLength(6)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("RoundNumber")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId");
+
+                    b.HasIndex("RoomCode", "RoundNumber", "UserId")
+                        .IsUnique();
+
+                    b.ToTable("PlayerGameResults");
                 });
 
             modelBuilder.Entity("GuessWho.Server.Database.QuestionHistoryEntity", b =>
@@ -277,7 +317,12 @@ namespace GuessWho.Server.Migrations
                     b.Property<string>("TargetCardId")
                         .HasColumnType("TEXT");
 
+                    b.Property<int?>("UserId")
+                        .HasColumnType("INTEGER");
+
                     b.HasKey("PlayerId");
+
+                    b.HasIndex("UserId");
 
                     b.HasIndex("RoomCode", "Role");
 
@@ -324,6 +369,15 @@ namespace GuessWho.Server.Migrations
                     b.Navigation("Room");
                 });
 
+            modelBuilder.Entity("GuessWho.Server.Database.PlayerGameResultEntity", b =>
+                {
+                    b.HasOne("GuessWho.Server.Models.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("GuessWho.Server.Database.QuestionHistoryEntity", b =>
                 {
                     b.HasOne("GuessWho.Server.Database.GameSessionEntity", "GameSession")
@@ -342,6 +396,11 @@ namespace GuessWho.Server.Migrations
                         .HasForeignKey("RoomCode")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+
+                    b.HasOne("GuessWho.Server.Models.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.SetNull);
 
                     b.Navigation("Room");
                 });

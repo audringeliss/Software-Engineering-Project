@@ -9,6 +9,7 @@ public sealed class GameSessionEntity
     public int TargetPlayerCount { get; set; } = 2;
     public string Status { get; set; } = string.Empty;
     public int RoundNumber { get; set; } = 1;
+    public int QuestionsAskedCount { get; set; }
     public bool RematchCreatorAccepted { get; set; }
     public bool RematchJoinerAccepted { get; set; }
     public string RematchAcceptedPlayerIdsJson { get; set; } = "[]";

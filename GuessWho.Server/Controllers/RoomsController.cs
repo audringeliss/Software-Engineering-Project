@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Mvc;
+using System.Security.Claims;
 using GuessWho.Server.Models;
 using GuessWho.Server.Services;
 using GuessWho.Server.Exceptions;
@@ -38,7 +39,11 @@ public class RoomsController : ControllerBase
             return BadRequest("Player name is required.");
         }
 
-        var room = _roomStore.Create(request.PlayerName, request.MaxPlayers, request.GameMode);
+        var room = _roomStore.Create(
+            request.PlayerName,
+            request.MaxPlayers,
+            request.GameMode,
+            GetAuthenticatedUserId());
         var role = GameRoomStore.GetRole(room, room.CreatorId);
 
         return Ok(new RoomMembershipResponse(room.Code, room.CreatorId, role ?? string.Empty));
@@ -64,7 +69,7 @@ public class RoomsController : ControllerBase
 
         var room = _roomStore.ExecuteAtomic(targetCode, baseRoom =>
         {
-            joinerId = _roomStore.Join(baseRoom, request.PlayerName);
+            joinerId = _roomStore.Join(baseRoom, request.PlayerName, GetAuthenticatedUserId());
             return joinerId == null ? null : baseRoom;
         });
 
@@ -438,6 +443,7 @@ public class RoomsController : ControllerBase
                 }
 
                 room.ClearPendingQuestion();
+                room.QuestionsAskedCount++;
                 room.PendingQuestion = text;
                 room.PendingQuestionAskedByRole = actor.Role;
                 room.PendingQuestionAskedByPlayerId = actor.PlayerId;
@@ -880,4 +886,7 @@ public class RoomsController : ControllerBase
 
         return result;
     }
+
+    private int? GetAuthenticatedUserId() =>
+        int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId) ? userId : null;
 }
