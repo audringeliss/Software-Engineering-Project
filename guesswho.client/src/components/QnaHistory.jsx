@@ -1,108 +1,165 @@
-import React from 'react';
+import { useMemo } from "react";
 
-function QnaHistory({ qnaHistory }) {
-    if (!qnaHistory || qnaHistory.length === 0) {
-        return null;
+export default function QnaHistory({
+  history = [],
+  players = [],
+  myPlayerId,
+  gameMode = "EveryoneVsEveryone",
+}) {
+  const isMysteryDetective = gameMode === "MysteryDetective";
+
+  const playerMap = useMemo(() => {
+    const map = new Map();
+    players.forEach((p) => {
+      if (p.playerId) map.set(p.playerId, p.name);
+      if (p.role) map.set(p.role, p.name);
+    });
+    return map;
+  }, [players]);
+
+  const groupedEntries = useMemo(() => {
+    if (!isMysteryDetective) {
+      return history.map((item, idx) => ({
+        key: `${idx}-${item.question}`,
+        question: item.question,
+        askedByPlayerId: item.askedByPlayerId,
+        askedByRole: item.askedByRole,
+        responses: [
+          {
+            targetPlayerId: item.targetPlayerId,
+            targetPlayerName: item.targetPlayerName,
+            answer: item.answer,
+          },
+        ],
+      }));
     }
 
-    const itemCount = Math.min(qnaHistory.length, 5);
+    const groups = [];
+    for (let i = 0; i < history.length; i++) {
+      const item = history[i];
+      const prev = groups[groups.length - 1];
+      const sameAsker =
+        prev &&
+        ((item.askedByPlayerId &&
+          prev.askedByPlayerId === item.askedByPlayerId) ||
+          (!item.askedByPlayerId && prev.askedByRole === item.askedByRole));
 
+      const alreadyHasTarget =
+        prev &&
+        item.targetPlayerId &&
+        prev.responses.some((r) => r.targetPlayerId === item.targetPlayerId);
+
+      if (prev && sameAsker && prev.question === item.question && !alreadyHasTarget) {
+        prev.responses.push({
+          targetPlayerId: item.targetPlayerId,
+          targetPlayerName: item.targetPlayerName,
+          answer: item.answer,
+        });
+      } else {
+        groups.push({
+          key: `${i}-${item.question}`,
+          question: item.question,
+          askedByPlayerId: item.askedByPlayerId,
+          askedByRole: item.askedByRole,
+          responses: [
+            {
+              targetPlayerId: item.targetPlayerId,
+              targetPlayerName: item.targetPlayerName,
+              answer: item.answer,
+            },
+          ],
+        });
+      }
+    }
+    return groups;
+  }, [history, isMysteryDetective]);
+
+  if (groupedEntries.length === 0) {
     return (
-        <div className="qna-history-panel" style={{
-            margin: '24px 0',
-            padding: '24px',
-            backgroundColor: '#141824',
-            borderRadius: '16px',
-            border: '1px solid #333d52',
-            boxShadow: '0 8px 24px rgba(0, 0, 0, 0.4)'
-        }}>
-            {/* Header section with Title and Color Legend */}
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
-                <h3 style={{ margin: 0, fontSize: '16px', fontWeight: '600', color: '#fff', letterSpacing: '0.5px' }}>
-                    Question History
-                </h3>
-
-                {/* Color Legend */}
-                <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                        <span style={{
-                            width: '12px',
-                            height: '12px',
-                            backgroundColor: 'rgba(34, 197, 94, 0.6)',
-                            borderRadius: '3px',
-                            border: '1px solid rgba(34, 197, 94, 0.8)'
-                        }}></span>
-                        <span style={{ fontSize: '12px', color: '#94a3b8', fontWeight: '500' }}>True</span>
-                    </div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                        <span style={{
-                            width: '12px',
-                            height: '12px',
-                            backgroundColor: 'rgba(239, 68, 68, 0.6)',
-                            borderRadius: '3px',
-                            border: '1px solid rgba(239, 68, 68, 0.8)'
-                        }}></span>
-                        <span style={{ fontSize: '12px', color: '#94a3b8', fontWeight: '500' }}>False</span>
-                    </div>
-                </div>
-            </div>
-
-            {/* Proportional Grid Container */}
-            <div className="qna-history-grid" style={{
-                display: 'grid',
-                gridTemplateColumns: `repeat(${itemCount}, 1fr)`,
-                gap: '12px'
-            }}>
-                {qnaHistory.map((item, index) => {
-                    const questionText = item.question || item.Question;
-                    const answerText = item.answer || item.Answer;
-                    const targetName = item.targetPlayerName || item.TargetPlayerName || '';
-                    const isTrue = answerText?.toLowerCase() === 'true';
-
-                    const cardBg = isTrue ? 'rgba(22, 163, 74, 0.25)' : 'rgba(220, 38, 38, 0.25)';
-                    const cardBorder = isTrue ? 'rgba(34, 197, 94, 0.6)' : 'rgba(239, 68, 68, 0.6)';
-
-                    return (
-                        <div key={index} className="qna-history-card" style={{
-                            display: 'flex',
-                            flexDirection: 'column',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            gap: '6px',
-                            textAlign: 'center',
-                            padding: '12px 14px',
-                            backgroundColor: cardBg,
-                            borderRadius: '10px',
-                            border: `1px solid ${cardBorder}`,
-                            boxShadow: '0 4px 12px rgba(0, 0, 0, 0.3)'
-                        }}>
-                            {targetName && (
-                                <span style={{
-                                    fontSize: '11px',
-                                    fontWeight: '700',
-                                    letterSpacing: '0.05em',
-                                    textTransform: 'uppercase',
-                                    color: '#cbd5e1'
-                                }}>
-                                    To {targetName}
-                                </span>
-                            )}
-                            <p style={{
-                                color: '#fff',
-                                fontSize: '14px',
-                                fontWeight: '500',
-                                margin: 0,
-                                wordBreak: 'break-word',
-                                lineHeight: '1.4'
-                            }}>
-                                {questionText}
-                            </p>
-                        </div>
-                    );
-                })}
-            </div>
-        </div>
+      <div className="qna-history empty">
+        <h3>Clue Log</h3>
+        <p className="qna-empty-text">
+          No questions asked yet.{" "}
+          {isMysteryDetective
+            ? "Each question polls all unguessed opponents at once."
+            : "Ask a Yes/No question to narrow down the board."}
+        </p>
+      </div>
     );
-}
+  }
 
-export default QnaHistory;
+  return (
+    <div className="qna-history">
+      <div className="qna-history-header">
+        <h3>Clue Log</h3>
+        <span className="qna-count">{groupedEntries.length}</span>
+      </div>
+
+      <ul className="qna-list">
+        {[...groupedEntries].reverse().map((entry, idx) => {
+          const isMine =
+            entry.askedByPlayerId === myPlayerId ||
+            (!entry.askedByPlayerId &&
+              players.find((p) => p.playerId === myPlayerId)?.role ===
+                entry.askedByRole);
+
+          const askerName = isMine
+            ? "You"
+            : playerMap.get(entry.askedByPlayerId) ||
+              playerMap.get(entry.askedByRole) ||
+              "Player";
+
+          return (
+            <li
+              key={entry.key || idx}
+              className={`qna-item ${isMine ? "mine" : "theirs"}`}
+            >
+              <div className="qna-item-meta">
+                <span className="qna-asker">{askerName}</span>
+                {isMysteryDetective && entry.responses.length > 1 && (
+                  <span className="qna-poll-tag">
+                    Table Poll ({entry.responses.length})
+                  </span>
+                )}
+              </div>
+
+              <div className="qna-question">“{entry.question}”</div>
+
+              <div className="qna-answers-grid">
+                {entry.responses.map((resp, rIdx) => {
+                  const responderName =
+                    resp.targetPlayerName ||
+                    playerMap.get(resp.targetPlayerId) ||
+                    "Opponent";
+                  const isTrue =
+                    String(resp.answer).toLowerCase() === "true" ||
+                    String(resp.answer).toLowerCase() === "yes";
+
+                  return (
+                    <span
+                      key={`${resp.targetPlayerId || rIdx}-${rIdx}`}
+                      className={`qna-answer-chip ${
+                        isTrue ? "yes" : "no"
+                      }`}
+                    >
+                      {isMysteryDetective || entry.responses.length > 1 ? (
+                        <>
+                          <strong>{responderName}:</strong>{" "}
+                          {isTrue ? "TRUE" : "FALSE"}
+                        </>
+                      ) : isTrue ? (
+                        "TRUE"
+                      ) : (
+                        "FALSE"
+                      )}
+                    </span>
+                  );
+                })}
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}

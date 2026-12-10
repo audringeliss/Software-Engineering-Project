@@ -779,6 +779,10 @@
 
 .vs-player-score {
     margin-top: 0;
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
     font-size: 0.85rem;
     color: #7dd3fc;
 }
@@ -2838,6 +2842,7 @@
 
 .question-panel {
     display: flex;
+    flex-wrap: wrap;
     gap: 20px;
     width: min(100%, 1100px);
     margin: 0 auto 20px;
@@ -2845,7 +2850,7 @@
 
 .question-panel__ask,
 .question-panel__answer {
-    flex: 1;
+    flex: 1 1 320px;
     min-width: 0;
 }
 
@@ -2927,6 +2932,38 @@
     font-size: 0.95rem;
 }
 
+.poll-responders-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 8px;
+}
+
+.poll-responder-chip {
+    padding: 4px 10px;
+    border-radius: 999px;
+    font-size: 0.78rem;
+    font-weight: 700;
+    border: 1px solid rgba(148, 163, 184, 0.25);
+}
+
+.poll-responder-chip.waiting {
+    background: rgba(148, 163, 184, 0.14);
+    color: #cbd5e1;
+}
+
+.poll-responder-chip.answered-true {
+    background: rgba(34, 197, 94, 0.16);
+    color: #86efac;
+    border-color: rgba(74, 222, 128, 0.45);
+}
+
+.poll-responder-chip.answered-false {
+    background: rgba(239, 68, 68, 0.16);
+    color: #fca5a5;
+    border-color: rgba(248, 113, 113, 0.45);
+}
+
 .answer-buttons {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -2991,6 +3028,75 @@
 
 .history-answer--false {
     color: #ff8b8b;
+}
+
+.qna-answers-grid {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 4px;
+}
+
+.qna-answer-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 3px 9px;
+    border-radius: 8px;
+    font-size: 0.78rem;
+    font-weight: 700;
+}
+
+.qna-answer-chip.yes {
+    background: rgba(34, 197, 94, 0.16);
+    color: #86efac;
+}
+
+.qna-answer-chip.no {
+    background: rgba(239, 68, 68, 0.16);
+    color: #fca5a5;
+}
+
+/* Shared Mode & Bonus Accents */
+.mode-badge-detective,
+.game-mode-pill.detective {
+    background: linear-gradient(135deg, #6d28d9, #4f46e5);
+    color: #ffffff;
+    border: 1px solid rgba(196, 181, 253, 0.45);
+}
+
+.bonus-points-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 0.72rem;
+    font-weight: 800;
+    background: rgba(245, 158, 11, 0.18);
+    color: #fbbf24;
+    border: 1px solid rgba(251, 191, 36, 0.45);
+}
+
+.standings-table {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin: 16px auto 20px;
+    max-width: 560px;
+}
+
+.standing-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 10px 14px;
+    border-radius: 10px;
+    background: rgba(30, 41, 59, 0.75);
+}
+
+.standing-row.winner {
+    border: 1px solid rgba(251, 191, 36, 0.55);
+    background: rgba(245, 158, 11, 0.14);
 }
 
 .card-board {
