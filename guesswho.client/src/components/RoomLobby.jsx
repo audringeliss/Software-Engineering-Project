@@ -1,208 +1,133 @@
-import { useState } from "react";
+import { useState } from 'react';
 
-const GAME_MODES = [
-  {
-    id: "EveryoneVsEveryone",
-    title: "Everyone vs Everyone",
-    badge: "CLASSIC",
-    available: true,
-    minPlayers: 2,
-    maxPlayers: 4,
-    description:
-      "2–4 players. Ask any opponent, deduce every rival's secret card, and sweep the table to win.",
-  },
-  {
-    id: "MysteryDetective",
-    title: "Mystery Detective",
-    badge: "NEW",
-    available: true,
-    minPlayers: 2,
-    maxPlayers: 4,
-    description:
-      "Poll all unguessed opponents at once! Solve a rival within 4 questions for +1 bonus point. Ends when everyone solves the table.",
-  },
-];
+function RoomLobby({ playerName = '', onRoomReady, disabled = false }) {
+    const [roomCodeInput, setRoomCodeInput] = useState('');
+    const [isSubmitting, setIsSubmitting] = useState(false);
+    const [localError, setLocalError] = useState('');
 
-export default function RoomLobby({
-  onCreateRoom,
-  onJoinRoom,
-  loading,
-  error,
-}) {
-  const [tab, setTab] = useState("create");
-  const [playerName, setPlayerName] = useState("");
-  const [roomCode, setRoomCode] = useState("");
-  const [selectedMode, setSelectedMode] = useState("EveryoneVsEveryone");
-  const [maxPlayers, setMaxPlayers] = useState(2);
+    const handleStartCreateFlow = () => {
+        if (disabled || isSubmitting || typeof onRoomReady !== 'function') return;
+        setLocalError('');
+        onRoomReady({
+            roomCode: '',
+            playerId: '',
+            role: 'creator',
+            isNewRoom: true,
+            needsSetup: true,
+        });
+    };
 
-  const activeModeConfig =
-    GAME_MODES.find((m) => m.id === selectedMode) || GAME_MODES[0];
+    const handleJoinSubmit = async (event) => {
+        event.preventDefault();
+        const cleanedCode = roomCodeInput.trim().toUpperCase();
+        const cleanedName = String(playerName || '').trim();
+        if (!cleanedCode || disabled || isSubmitting) return;
 
-  const handleSelectMode = (mode) => {
-    if (!mode.available) return;
-    setSelectedMode(mode.id);
-    if (maxPlayers < mode.minPlayers || maxPlayers > mode.maxPlayers) {
-      setMaxPlayers(mode.minPlayers);
-    }
-  };
+        setLocalError('');
+        setIsSubmitting(true);
+        try {
+            const response = await fetch(`/api/rooms/${encodeURIComponent(cleanedCode)}/join`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    playerName: cleanedName,
+                    name: cleanedName,
+                }),
+            });
 
-  const handleSubmit = (e) => {
-    e.preventDefault();
-    const trimmedName = playerName.trim();
-    if (!trimmedName) return;
+            const rawText = await response.text();
+            let data = {};
+            try {
+                data = rawText ? JSON.parse(rawText) : {};
+            } catch {
+                data = { message: rawText };
+            }
 
-    if (tab === "create") {
-      onCreateRoom({
-        playerName: trimmedName,
-        maxPlayers,
-        gameMode: selectedMode,
-      });
-    } else {
-      const trimmedCode = roomCode.trim().toUpperCase();
-      if (!trimmedCode) return;
-      onJoinRoom({
-        playerName: trimmedName,
-        roomCode: trimmedCode,
-      });
-    }
-  };
+            if (!response.ok) {
+                throw new Error(data.message || data.error || data.title || rawText || 'Could not join room.');
+            }
 
-  return (
-    <div className="lobby-shell">
-      <div className="lobby-card">
-        <div className="lobby-header">
-          <span className="lobby-eyebrow">MULTIPLAYER DEDUCTION</span>
-          <h1>Guess Who?</h1>
-          <p>Create a private room or join with a 6-character invite code.</p>
-        </div>
+            const roomCode =
+                data.roomCode ??
+                data.RoomCode ??
+                data.room?.roomCode ??
+                data.room?.RoomCode ??
+                cleanedCode;
+            const playerId = data.playerId ?? data.PlayerId ?? '';
+            const role = data.role ?? data.Role ?? 'joiner';
+            const room = data.room ?? data.Room ?? data;
 
-        <div className="lobby-tabs" role="tablist">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === "create"}
-            className={`lobby-tab ${tab === "create" ? "active" : ""}`}
-            onClick={() => setTab("create")}
-          >
-            Create Room
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === "join"}
-            className={`lobby-tab ${tab === "join" ? "active" : ""}`}
-            onClick={() => setTab("join")}
-          >
-            Join Room
-          </button>
-        </div>
+            if (typeof onRoomReady === 'function') {
+                onRoomReady({
+                    roomCode,
+                    playerId,
+                    role,
+                    room,
+                    isNewRoom: false,
+                    needsSetup: false,
+                });
+            }
+        } catch (err) {
+            setLocalError(err.message || 'Failed to join room.');
+        } finally {
+            setIsSubmitting(false);
+        }
+    };
 
-        <form className="lobby-form" onSubmit={handleSubmit}>
-          <label className="lobby-field">
-            <span>Your Display Name</span>
-            <input
-              type="text"
-              maxLength={24}
-              placeholder="e.g. Detective Alex"
-              value={playerName}
-              onChange={(e) => setPlayerName(e.target.value)}
-              required
-            />
-          </label>
+    const busy = disabled || isSubmitting;
 
-          {tab === "create" ? (
-            <>
-              <div className="lobby-field">
-                <span>Game Mode</span>
-                <div className="mode-grid">
-                  {GAME_MODES.map((mode) => {
-                    const isSelected = selectedMode === mode.id;
-                    return (
-                      <button
-                        key={mode.id}
+    return (
+        <section className="panel room-lobby room-lobby--centered" aria-label="Play with friends">
+            <div className="room-lobby__header">
+                <h2>Play with friends</h2>
+                <p>Create a new room or enter a room code to join an existing match.</p>
+            </div>
+
+            {localError && (
+                <p className="game-error" role="alert">
+                    {localError}
+                </p>
+            )}
+
+            <div className="room-lobby__options">
+                <div className="room-lobby__option">
+                    <h3>Create a room</h3>
+                    <p>Set up player count and game rules, then invite friends with your room code.</p>
+                    <button
                         type="button"
-                        disabled={!mode.available}
-                        className={`mode-card ${isSelected ? "selected" : ""} ${
-                          !mode.available ? "disabled" : ""
-                        }`}
-                        onClick={() => handleSelectMode(mode)}
-                      >
-                        <div className="mode-card-top">
-                          <strong>{mode.title}</strong>
-                          <span
-                            className={`mode-badge ${
-                              mode.id === "MysteryDetective"
-                                ? "mode-badge-detective"
-                                : ""
-                            }`}
-                          >
-                            {mode.badge}
-                          </span>
-                        </div>
-                        <p>{mode.description}</p>
-                      </button>
-                    );
-                  })}
+                        className="primary-button"
+                        onClick={handleStartCreateFlow}
+                        disabled={busy}
+                    >
+                        Create a Room
+                    </button>
                 </div>
-              </div>
 
-              <div className="lobby-field">
-                <span>Table Size (Players)</span>
-                <div className="seat-picker">
-                  {[2, 3, 4].map((count) => {
-                    const allowed =
-                      count >= activeModeConfig.minPlayers &&
-                      count <= activeModeConfig.maxPlayers;
-                    return (
-                      <button
-                        key={count}
-                        type="button"
-                        disabled={!allowed}
-                        className={`seat-btn ${
-                          maxPlayers === count ? "active" : ""
-                        }`}
-                        onClick={() => setMaxPlayers(count)}
-                      >
-                        {count} Players
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            </>
-          ) : (
-            <label className="lobby-field">
-              <span>Room Code</span>
-              <input
-                type="text"
-                maxLength={6}
-                placeholder="ABC123"
-                value={roomCode}
-                onChange={(e) => setRoomCode(e.target.value.toUpperCase())}
-                required
-              />
-            </label>
-          )}
-
-          {error && <div className="lobby-error">{error}</div>}
-
-          <button
-            type="submit"
-            className="lobby-submit-btn"
-            disabled={loading || !playerName.trim()}
-          >
-            {loading
-              ? "Connecting..."
-              : tab === "create"
-              ? `Create ${
-                  selectedMode === "MysteryDetective"
-                    ? "Mystery Detective"
-                    : "Classic"
-                } Room`
-              : "Join Room"}
-          </button>
-        </form>
-      </div>
-    </div>
-  );
+                <form className="room-lobby__option" onSubmit={handleJoinSubmit}>
+                    <h3>Join a room</h3>
+                    <p>Enter the six-character code shared by the room host.</p>
+                    <div className="room-lobby__join">
+                        <input
+                            type="text"
+                            maxLength={8}
+                            value={roomCodeInput}
+                            onChange={(event) => setRoomCodeInput(event.target.value.toUpperCase())}
+                            placeholder="ROOM CODE"
+                            aria-label="Room code"
+                            disabled={busy}
+                        />
+                        <button
+                            type="submit"
+                            className="primary-button"
+                            disabled={busy || !roomCodeInput.trim()}
+                        >
+                            {isSubmitting ? 'Joining...' : 'Join'}
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </section>
+    );
 }
+
+export default RoomLobby;

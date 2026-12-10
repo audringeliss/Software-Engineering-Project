@@ -1,25 +1,45 @@
 import { useMemo } from "react";
 
 export default function QnaHistory({
-  history = [],
+  qnaHistory,
+  history,
   players = [],
   myPlayerId,
   gameMode = "EveryoneVsEveryone",
 }) {
-  const isMysteryDetective = gameMode === "MysteryDetective";
+  const entries = useMemo(() => {
+    if (Array.isArray(qnaHistory)) return qnaHistory;
+    if (Array.isArray(history)) return history;
+    return [];
+  }, [qnaHistory, history]);
+
+  const isMysteryDetective =
+    String(gameMode).toLowerCase() === "mysterydetective";
 
   const playerMap = useMemo(() => {
     const map = new Map();
     players.forEach((p) => {
-      if (p.playerId) map.set(p.playerId, p.name);
-      if (p.role) map.set(p.role, p.name);
+      const pid = p?.playerId ?? p?.PlayerId;
+      const role = p?.role ?? p?.Role;
+      const name = p?.name ?? p?.Name;
+      if (pid && name) map.set(String(pid).toLowerCase(), name);
+      if (role && name) map.set(String(role), name);
     });
     return map;
   }, [players]);
 
   const groupedEntries = useMemo(() => {
+    const normalized = entries.map((item) => ({
+      question: item?.question ?? item?.Question ?? "",
+      askedByPlayerId: item?.askedByPlayerId ?? item?.AskedByPlayerId ?? "",
+      askedByRole: item?.askedByRole ?? item?.AskedByRole ?? "",
+      targetPlayerId: item?.targetPlayerId ?? item?.TargetPlayerId ?? "",
+      targetPlayerName: item?.targetPlayerName ?? item?.TargetPlayerName ?? "",
+      answer: item?.answer ?? item?.Answer ?? "",
+    }));
+
     if (!isMysteryDetective) {
-      return history.map((item, idx) => ({
+      return normalized.map((item, idx) => ({
         key: `${idx}-${item.question}`,
         question: item.question,
         askedByPlayerId: item.askedByPlayerId,
@@ -35,21 +55,31 @@ export default function QnaHistory({
     }
 
     const groups = [];
-    for (let i = 0; i < history.length; i++) {
-      const item = history[i];
+    for (let i = 0; i < normalized.length; i++) {
+      const item = normalized[i];
       const prev = groups[groups.length - 1];
       const sameAsker =
         prev &&
         ((item.askedByPlayerId &&
-          prev.askedByPlayerId === item.askedByPlayerId) ||
+          String(prev.askedByPlayerId).toLowerCase() ===
+            String(item.askedByPlayerId).toLowerCase()) ||
           (!item.askedByPlayerId && prev.askedByRole === item.askedByRole));
 
       const alreadyHasTarget =
         prev &&
         item.targetPlayerId &&
-        prev.responses.some((r) => r.targetPlayerId === item.targetPlayerId);
+        prev.responses.some(
+          (r) =>
+            String(r.targetPlayerId).toLowerCase() ===
+            String(item.targetPlayerId).toLowerCase()
+        );
 
-      if (prev && sameAsker && prev.question === item.question && !alreadyHasTarget) {
+      if (
+        prev &&
+        sameAsker &&
+        prev.question === item.question &&
+        !alreadyHasTarget
+      ) {
         prev.responses.push({
           targetPlayerId: item.targetPlayerId,
           targetPlayerName: item.targetPlayerName,
@@ -72,47 +102,62 @@ export default function QnaHistory({
       }
     }
     return groups;
-  }, [history, isMysteryDetective]);
+  }, [entries, isMysteryDetective]);
 
   if (groupedEntries.length === 0) {
     return (
-      <div className="qna-history empty">
-        <h3>Clue Log</h3>
-        <p className="qna-empty-text">
-          No questions asked yet.{" "}
-          {isMysteryDetective
-            ? "Each question polls all unguessed opponents at once."
-            : "Ask a Yes/No question to narrow down the board."}
-        </p>
-      </div>
+      <section className="panel qna-history empty">
+        <div className="panel-heading">
+          <div>
+            <h2>Clue Log</h2>
+            <p>
+              No questions asked yet.{" "}
+              {isMysteryDetective
+                ? "Each question polls all unguessed opponents at once."
+                : "Ask a Yes/No question to narrow down the board."}
+            </p>
+          </div>
+        </div>
+      </section>
     );
   }
 
   return (
-    <div className="qna-history">
-      <div className="qna-history-header">
-        <h3>Clue Log</h3>
-        <span className="qna-count">{groupedEntries.length}</span>
+    <section className="panel qna-history">
+      <div className="panel-heading">
+        <div>
+          <h2>Clue Log</h2>
+          <p>
+            {groupedEntries.length} question
+            {groupedEntries.length === 1 ? "" : "s"} logged
+          </p>
+        </div>
       </div>
 
-      <ul className="qna-list">
+      <ul className="history-list">
         {[...groupedEntries].reverse().map((entry, idx) => {
           const isMine =
-            entry.askedByPlayerId === myPlayerId ||
+            (entry.askedByPlayerId &&
+              myPlayerId &&
+              String(entry.askedByPlayerId).toLowerCase() ===
+                String(myPlayerId).toLowerCase()) ||
             (!entry.askedByPlayerId &&
-              players.find((p) => p.playerId === myPlayerId)?.role ===
-                entry.askedByRole);
+              players.find(
+                (p) =>
+                  String(p?.playerId ?? p?.PlayerId ?? "").toLowerCase() ===
+                  String(myPlayerId ?? "").toLowerCase()
+              )?.role === entry.askedByRole);
 
           const askerName = isMine
             ? "You"
-            : playerMap.get(entry.askedByPlayerId) ||
+            : playerMap.get(String(entry.askedByPlayerId).toLowerCase()) ||
               playerMap.get(entry.askedByRole) ||
               "Player";
 
           return (
             <li
               key={entry.key || idx}
-              className={`qna-item ${isMine ? "mine" : "theirs"}`}
+              className={`history-item ${isMine ? "mine" : "theirs"}`}
             >
               <div className="qna-item-meta">
                 <span className="qna-asker">{askerName}</span>
@@ -123,24 +168,22 @@ export default function QnaHistory({
                 )}
               </div>
 
-              <div className="qna-question">“{entry.question}”</div>
+              <div className="history-question">“{entry.question}”</div>
 
               <div className="qna-answers-grid">
                 {entry.responses.map((resp, rIdx) => {
                   const responderName =
                     resp.targetPlayerName ||
-                    playerMap.get(resp.targetPlayerId) ||
+                    playerMap.get(String(resp.targetPlayerId).toLowerCase()) ||
                     "Opponent";
+                  const normalizedAns = String(resp.answer).toLowerCase();
                   const isTrue =
-                    String(resp.answer).toLowerCase() === "true" ||
-                    String(resp.answer).toLowerCase() === "yes";
+                    normalizedAns === "true" || normalizedAns === "yes";
 
                   return (
                     <span
                       key={`${resp.targetPlayerId || rIdx}-${rIdx}`}
-                      className={`qna-answer-chip ${
-                        isTrue ? "yes" : "no"
-                      }`}
+                      className={`qna-answer-chip ${isTrue ? "yes" : "no"}`}
                     >
                       {isMysteryDetective || entry.responses.length > 1 ? (
                         <>
@@ -160,6 +203,6 @@ export default function QnaHistory({
           );
         })}
       </ul>
-    </div>
+    </section>
   );
 }
