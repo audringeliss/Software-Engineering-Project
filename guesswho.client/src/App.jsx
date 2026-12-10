@@ -16,6 +16,7 @@ const ROOM_SESSION_KEY = 'guesswhoRoomSession';
 const PLAYER_STATS_STORAGE_PREFIX = 'guesswhoPlayerStats:';
 const POPUP_DURATION_MS = 8000;
 const WRONG_GUESS_POPUP_MS = 5000;
+const BYSTANDER_POPUP_MS = 6000;
 const MAX_TURN_SECONDS = 60;
 
 const PHASE_ORDER = {
@@ -166,6 +167,7 @@ function GuessWhoContent() {
     const [gameError, setGameError] = useState('');
     const [wrongGuessPopup, setWrongGuessPopup] = useState(null);
     const [correctGuessPopup, setCorrectGuessPopup] = useState(null);
+    const [bystanderQuestionPopup, setBystanderQuestionPopup] = useState(null);
     const [isSubmitting, setIsSubmitting] = useState(false);
     const [showGuessModal, setShowGuessModal] = useState(false);
     const [showOpponentDeckModal, setShowOpponentDeckModal] = useState(false);
@@ -177,6 +179,7 @@ function GuessWhoContent() {
     const lastRoundNumberRef = useRef(null);
     const prevMyHistoryCountRef = useRef(0);
     const lastSeenWrongGuessIdRef = useRef(null);
+    const lastSeenBystanderKeyRef = useRef('');
     const prevMyScoreRef = useRef(0);
     const pendingWrongGuessCardRef = useRef(null);
 
@@ -201,9 +204,11 @@ function GuessWhoContent() {
         setAnswerPopup(null);
         setWrongGuessPopup(null);
         setCorrectGuessPopup(null);
+        setBystanderQuestionPopup(null);
         setDismissedPromptKey('');
         prevMyHistoryCountRef.current = 0;
         lastSeenWrongGuessIdRef.current = null;
+        lastSeenBystanderKeyRef.current = '';
         prevMyScoreRef.current = 0;
         pendingWrongGuessCardRef.current = null;
         return true;
@@ -414,7 +419,7 @@ function GuessWhoContent() {
         };
     }, [activeRoomSession]);
 
-    const getPlayerNameById = (pid, fallbackRole = '') => {
+    const getPlayerNameById = useCallback((pid, fallbackRole = '') => {
         if (pid) {
             const found = players.find(p => String(p?.playerId ?? p?.PlayerId ?? '').toLowerCase() === String(pid).toLowerCase());
             if (found?.name || found?.Name) return found.name || found.Name;
@@ -422,7 +427,7 @@ function GuessWhoContent() {
         if (fallbackRole === 'creator') return roomState?.creatorName || 'Player 1';
         if (fallbackRole === 'joiner') return roomState?.joinerName || 'Player 2';
         return 'Opponent';
-    };
+    }, [players, roomState?.creatorName, roomState?.joinerName]);
 
     const currentMyScore = Number(roomState?.myScore ?? 0);
     const currentMyBonus = Number(roomState?.myBonusPoints ?? roomState?.MyBonusPoints ?? 0);
@@ -489,6 +494,7 @@ function GuessWhoContent() {
         });
     }, [
         activeRoomSession,
+        getPlayerNameById,
         myPlayerId,
         players,
         roomState?.lastWrongGuessId,
@@ -555,6 +561,7 @@ function GuessWhoContent() {
         players,
         opponents,
         activeRoomSession,
+        getPlayerNameById,
         isQuestionAskedByMe,
     ]);
 
@@ -583,6 +590,7 @@ function GuessWhoContent() {
         lastRoundNumberRef.current = null;
         prevMyHistoryCountRef.current = 0;
         lastSeenWrongGuessIdRef.current = null;
+        lastSeenBystanderKeyRef.current = '';
         prevMyScoreRef.current = 0;
         pendingWrongGuessCardRef.current = null;
         localStorage.setItem(ROOM_SESSION_KEY, JSON.stringify(session));
@@ -602,6 +610,7 @@ function GuessWhoContent() {
         setAnswerPopup(null);
         setWrongGuessPopup(null);
         setCorrectGuessPopup(null);
+        setBystanderQuestionPopup(null);
         setGameError('');
     };
 
@@ -651,6 +660,7 @@ function GuessWhoContent() {
             lastRoundNumberRef.current = null;
             prevMyHistoryCountRef.current = 0;
             lastSeenWrongGuessIdRef.current = null;
+            lastSeenBystanderKeyRef.current = '';
             prevMyScoreRef.current = 0;
             pendingWrongGuessCardRef.current = null;
             localStorage.setItem(ROOM_SESSION_KEY, JSON.stringify(session));
@@ -672,6 +682,7 @@ function GuessWhoContent() {
         lastRoundNumberRef.current = null;
         prevMyHistoryCountRef.current = 0;
         lastSeenWrongGuessIdRef.current = null;
+        lastSeenBystanderKeyRef.current = '';
         prevMyScoreRef.current = 0;
         pendingWrongGuessCardRef.current = null;
         localStorage.removeItem(ROOM_SESSION_KEY);
@@ -692,6 +703,7 @@ function GuessWhoContent() {
         setAnswerPopup(null);
         setWrongGuessPopup(null);
         setCorrectGuessPopup(null);
+        setBystanderQuestionPopup(null);
         setGameError('');
     };
 
@@ -965,15 +977,6 @@ function GuessWhoContent() {
         }
     };
 
-    if (!currentUser) {
-        return (
-            <div className="game-app">
-                <header className="game-header"><h1 className="game-title">GUESS WHO?</h1></header>
-                <Auth onLoginSuccess={setCurrentUser} />
-            </div>
-        );
-    }
-
     const safeCards = Array.isArray(cards) ? cards : [];
     const roomStatus = roomState?.status;
     const isGameOver = roomStatus === 'GameOver';
@@ -1073,6 +1076,51 @@ function GuessWhoContent() {
         Boolean(pendingQuestionText) &&
         !iAskedPending &&
         !iAmTargetedForPending;
+
+    useEffect(() => {
+        if (!activeRoomSession || !isBystanderInMultiPlayerClassic || !pendingQuestionText) {
+            if (!pendingQuestionText) {
+                lastSeenBystanderKeyRef.current = '';
+            }
+            setBystanderQuestionPopup(null);
+            return;
+        }
+
+        const promptKey = `${roomState?.roundNumber ?? 1}:${pendingAskerId}:${pendingTargetId}:${pendingQuestionText}`;
+        if (promptKey === lastSeenBystanderKeyRef.current) return;
+        lastSeenBystanderKeyRef.current = promptKey;
+
+        setBystanderQuestionPopup({
+            id: Date.now(),
+            askerName: pendingAskerName || 'A player',
+            targetName: pendingTargetName || 'an opponent',
+            question: pendingQuestionText,
+        });
+    }, [
+        activeRoomSession,
+        isBystanderInMultiPlayerClassic,
+        pendingAskerId,
+        pendingAskerName,
+        pendingQuestionText,
+        pendingTargetId,
+        pendingTargetName,
+        roomState?.roundNumber,
+    ]);
+
+    useEffect(() => {
+        if (!bystanderQuestionPopup) return;
+        const timer = window.setTimeout(() => setBystanderQuestionPopup(null), BYSTANDER_POPUP_MS);
+        return () => window.clearTimeout(timer);
+    }, [bystanderQuestionPopup]);
+
+    if (!currentUser) {
+        return (
+            <div className="game-app">
+                <header className="game-header"><h1 className="game-title">GUESS WHO?</h1></header>
+                <Auth onLoginSuccess={setCurrentUser} />
+            </div>
+        );
+    }
 
     const turnCountdownLabel = pendingQuestionText
         ? iAskedPending
@@ -1208,64 +1256,226 @@ function GuessWhoContent() {
         <div className="game-app">
             {showAnswerTargetPopup && (
                 <div
+                    className="deck-peek-backdrop"
+                    role="dialog"
+                    aria-modal="true"
+                    aria-label="Answer the question"
+                    style={{
+                        position: 'fixed',
+                        inset: 0,
+                        backgroundColor: 'rgba(6, 12, 24, 0.72)',
+                        backdropFilter: 'blur(4px)',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        padding: '20px',
+                        zIndex: 1200,
+                    }}
+                >
+                    <div
+                        className="panel"
+                        style={{
+                            width: '100%',
+                            maxWidth: '480px',
+                            margin: 0,
+                            padding: '28px 26px',
+                            textAlign: 'center',
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: '18px',
+                        }}
+                    >
+                        <div>
+                            <h2 style={{ margin: '0 0 6px', fontSize: '1.5rem' }}>
+                                Answer the question
+                            </h2>
+                            <p style={{ margin: 0, opacity: 0.78, fontSize: '0.92rem' }}>
+                                {pendingAskerName
+                                    ? `${pendingAskerName} is waiting for your answer.`
+                                    : 'Your opponent is waiting for your answer.'}
+                            </p>
+                        </div>
+
+                        <div
+                            style={{
+                                display: 'flex',
+                                flexDirection: 'column',
+                                alignItems: 'center',
+                                gap: '12px',
+                                padding: '16px',
+                                borderRadius: '12px',
+                                backgroundColor: 'rgba(255, 255, 255, 0.04)',
+                                border: '1px solid rgba(255, 255, 255, 0.1)',
+                            }}
+                        >
+                            {mySecretCardImage ? (
+                                <img
+                                    src={mySecretCardImage}
+                                    alt={mySecretCardName}
+                                    style={{
+                                        width: '160px',
+                                        height: '185px',
+                                        objectFit: 'cover',
+                                        borderRadius: '10px',
+                                        display: 'block',
+                                        margin: '0 auto',
+                                        boxShadow: '0 10px 24px rgba(0, 0, 0, 0.45)',
+                                    }}
+                                />
+                            ) : (
+                                <div
+                                    style={{
+                                        width: '160px',
+                                        height: '185px',
+                                        borderRadius: '10px',
+                                        display: 'flex',
+                                        alignItems: 'center',
+                                        justifyContent: 'center',
+                                        margin: '0 auto',
+                                        backgroundColor: 'rgba(255, 255, 255, 0.06)',
+                                        fontWeight: 700,
+                                    }}
+                                >
+                                    TARGET
+                                </div>
+                            )}
+                            <div>
+                                <div
+                                    style={{
+                                        fontSize: '0.72rem',
+                                        letterSpacing: '0.08em',
+                                        textTransform: 'uppercase',
+                                        opacity: 0.65,
+                                        marginBottom: '2px',
+                                    }}
+                                >
+                                    Your Secret Target:
+                                </div>
+                                <strong style={{ fontSize: '1.15rem' }}>{mySecretCardName}</strong>
+                            </div>
+                        </div>
+
+                        <div
+                            style={{
+                                padding: '14px 16px',
+                                borderRadius: '10px',
+                                backgroundColor: 'rgba(15, 28, 48, 0.85)',
+                                border: '1px solid rgba(255, 255, 255, 0.08)',
+                            }}
+                        >
+                            <div
+                                style={{
+                                    fontSize: '0.72rem',
+                                    letterSpacing: '0.08em',
+                                    textTransform: 'uppercase',
+                                    opacity: 0.65,
+                                    marginBottom: '6px',
+                                }}
+                            >
+                                Question Received
+                            </div>
+                            <div style={{ fontSize: '1.2rem', fontWeight: 700 }}>
+                                &ldquo;{pendingQuestionText}&rdquo;
+                            </div>
+                        </div>
+
+                        <div
+                            style={{
+                                display: 'grid',
+                                gridTemplateColumns: '1fr 1fr',
+                                gap: '12px',
+                                marginTop: '4px',
+                            }}
+                        >
+                            <button
+                                type="button"
+                                disabled={isSubmitting}
+                                onClick={() => {
+                                    setDismissedPromptKey(activeAnswerPromptKey);
+                                    handleAnswerQuestion(true);
+                                }}
+                                style={{
+                                    padding: '12px 18px',
+                                    borderRadius: '8px',
+                                    border: 'none',
+                                    backgroundColor: '#1f8f55',
+                                    color: '#ffffff',
+                                    fontWeight: 700,
+                                    fontSize: '0.95rem',
+                                    cursor: 'pointer',
+                                }}
+                            >
+                                True
+                            </button>
+                            <button
+                                type="button"
+                                disabled={isSubmitting}
+                                onClick={() => {
+                                    setDismissedPromptKey(activeAnswerPromptKey);
+                                    handleAnswerQuestion(false);
+                                }}
+                                style={{
+                                    padding: '12px 18px',
+                                    borderRadius: '8px',
+                                    border: 'none',
+                                    backgroundColor: '#c93b3b',
+                                    color: '#ffffff',
+                                    fontWeight: 700,
+                                    fontSize: '0.95rem',
+                                    cursor: 'pointer',
+                                }}
+                            >
+                                False
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {bystanderQuestionPopup && (
+                <div
+                    key={bystanderQuestionPopup.id}
                     className="answer-popup answer-popup--true"
-                    role="alertdialog"
-                    aria-live="assertive"
+                    role="status"
+                    aria-live="polite"
                 >
                     <div className="answer-popup__header">
-                        <span className="answer-popup__tag">QUESTION FOR YOU</span>
+                        <span className="answer-popup__tag">LIVE TURN</span>
                         <button
                             type="button"
                             className="answer-popup__close"
-                            onClick={() => setDismissedPromptKey(activeAnswerPromptKey)}
-                            aria-label="Close question and secret target pop-up"
+                            onClick={() => setBystanderQuestionPopup(null)}
+                            aria-label="Close question notification pop-up"
                         >
                             ✕
                         </button>
                     </div>
 
-                    <div className="wrong-guess-popup__body">
-                        <div className="wrong-guess-popup__thumb-wrap">
-                            {mySecretCardImage ? (
-                                <img
-                                    src={mySecretCardImage}
-                                    alt={mySecretCardName}
-                                    className="wrong-guess-popup__thumb"
-                                />
-                            ) : (
-                                <span className="answer-popup__verdict">TARGET</span>
-                            )}
-                        </div>
-
+                    <div className="answer-popup__body">
+                        <span className="answer-popup__verdict">ASKED</span>
                         <div className="answer-popup__details">
-                            <strong>Your Target: {mySecretCardName}</strong>
-                            <p>{pendingAskerName} asked: &ldquo;{pendingQuestionText}&rdquo;</p>
+                            <strong>
+                                {bystanderQuestionPopup.askerName} asked {bystanderQuestionPopup.targetName}:
+                            </strong>
+                            <p>&ldquo;{bystanderQuestionPopup.question}&rdquo;</p>
+                            <p style={{ marginTop: '4px', opacity: 0.78, fontSize: '0.84rem' }}>
+                                Waiting for answer — game will move on shortly.
+                            </p>
                         </div>
                     </div>
 
                     <div className="answer-popup__footer">
                         <button
                             type="button"
-                            className="primary-button"
-                            disabled={isSubmitting}
-                            onClick={() => {
-                                setDismissedPromptKey(activeAnswerPromptKey);
-                                handleAnswerQuestion(true);
-                            }}
+                            className="answer-popup__ack"
+                            onClick={() => setBystanderQuestionPopup(null)}
                         >
-                            True
+                            Got it
                         </button>
-                        <button
-                            type="button"
-                            className="reset-board-btn"
-                            disabled={isSubmitting}
-                            onClick={() => {
-                                setDismissedPromptKey(activeAnswerPromptKey);
-                                handleAnswerQuestion(false);
-                            }}
-                        >
-                            False
-                        </button>
+                    </div>
+
+                    <div className="answer-popup__progress-track" aria-hidden="true">
+                        <div className="answer-popup__progress-bar" />
                     </div>
                 </div>
             )}
@@ -1500,12 +1710,6 @@ function GuessWhoContent() {
             )}
 
             {gameError && <p className="game-error" role="alert">{gameError}</p>}
-
-            {isBystanderInMultiPlayerClassic && (
-                <div className="panel waiting-panel" role="status" aria-live="polite">
-                    <strong>Question in Progress:</strong> {pendingAskerName} asked {pendingTargetName || 'an opponent'}: &ldquo;{pendingQuestionText}&rdquo; — waiting for answer, game will move on shortly.
-                </div>
-            )}
 
             {canShowRoomChat && (
                 <RoomChat
