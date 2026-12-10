@@ -1,21 +1,21 @@
 import { useEffect, useRef } from 'react';
 
-function formatMatchDate(value) {
-    const date = new Date(value);
-    return Number.isNaN(date.getTime())
-        ? 'Date unavailable'
-        : date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
-}
-
-export default function StatisticsPanel({ matches, playerName, error, onClose }) {
+export default function StatisticsPanel({ stats, playerName, error, isLoading = false, onClose }) {
     const closeButtonRef = useRef(null);
-    const totalMatches = matches.length;
-    const wins = matches.filter(match => match.won).length;
-    const losses = totalMatches - wins;
-    const questionsAsked = matches.reduce((total, match) => total + match.questionsAsked, 0);
-    const winRateValue = totalMatches ? Math.round((wins / totalMatches) * 100) : 0;
-    const winRate = totalMatches ? `${winRateValue}%` : '—';
-    const averageQuestions = totalMatches ? (questionsAsked / totalMatches).toFixed(1) : '—';
+    const hasStats = Boolean(stats);
+    const totalMatches = Math.max(0, Number(stats?.gamesPlayed) || 0);
+    const wins = Math.max(0, Number(stats?.wins) || 0);
+    const losses = Math.max(0, Number(stats?.losses) || 0);
+    const winRateValue = hasStats && Number.isFinite(stats.winRate)
+        ? Math.round(Math.min(1, Math.max(0, stats.winRate)) * 100)
+        : 0;
+    const winRate = hasStats ? `${winRateValue}%` : '—';
+    const averageQuestions = Number.isFinite(stats?.averageQuestionsPerWin)
+        ? stats.averageQuestionsPerWin.toFixed(1)
+        : '—';
+    const categories = Array.isArray(stats?.mostPlayedCategories)
+        ? stats.mostPlayedCategories.slice(0, 5)
+        : [];
 
     useEffect(() => {
         closeButtonRef.current?.focus();
@@ -57,17 +57,18 @@ export default function StatisticsPanel({ matches, playerName, error, onClose })
                     </button>
                 </header>
 
+                {isLoading && <p className="statistics-panel__loading" role="status">Loading your statistics…</p>}
                 {error && <p className="statistics-panel__error" role="alert">{error}</p>}
 
-                <dl className="statistics-grid">
+                <dl className="statistics-grid" aria-busy={isLoading}>
                     <div className="statistics-card statistics-card--primary">
                         <div className="statistics-card__heading">
                             <span className="statistics-card__icon statistics-card__icon--matches" aria-hidden="true">🎮</span>
                             <dt>Total matches</dt>
                         </div>
-                        <dd>{totalMatches}</dd>
+                        <dd>{hasStats ? totalMatches : '—'}</dd>
                         <div className="statistics-card__support">
-                            <span>{wins} wins <span aria-hidden="true">·</span> {losses} losses</span>
+                            <span>{hasStats ? `${wins} wins · ${losses} losses` : 'Completed matches'}</span>
                             <div className="statistics-card__outcome-bar" aria-hidden="true">
                                 <span className="statistics-card__outcome-wins" style={{ width: `${totalMatches ? winRateValue : 0}%` }} />
                                 <span className="statistics-card__outcome-losses" style={{ width: `${totalMatches ? 100 - winRateValue : 0}%` }} />
@@ -81,7 +82,7 @@ export default function StatisticsPanel({ matches, playerName, error, onClose })
                         </div>
                         <dd>{winRate}</dd>
                         <div className="statistics-card__support">
-                            <span>{totalMatches ? `${wins} of ${totalMatches} matches won` : 'Play a match to get started'}</span>
+                            <span>{hasStats ? `${wins} of ${totalMatches} matches won` : 'Your results across all matches'}</span>
                             <div
                                 className="statistics-card__meter"
                                 role="progressbar"
@@ -97,46 +98,40 @@ export default function StatisticsPanel({ matches, playerName, error, onClose })
                     <div className="statistics-card statistics-card--questions">
                         <div className="statistics-card__heading">
                             <span className="statistics-card__icon statistics-card__icon--questions" aria-hidden="true">💬</span>
-                            <dt>Average questions</dt>
+                            <dt>Questions per win</dt>
                         </div>
                         <dd>{averageQuestions}</dd>
                         <div className="statistics-card__support">
-                            <span>Questions you asked per match</span>
+                            <span>Average questions in matches you won</span>
                         </div>
                     </div>
                 </dl>
 
-                <section className="statistics-recent" aria-labelledby="statistics-recent-title">
-                    <div className="statistics-recent__heading">
-                        <h3 id="statistics-recent-title">Recent matches</h3>
-                        <span>Latest 5</span>
+                <section className="statistics-categories" aria-labelledby="statistics-categories-title">
+                    <div className="statistics-categories__heading">
+                        <h3 id="statistics-categories-title">Most-played categories</h3>
+                        <span>Top 5</span>
                     </div>
-                    {matches.length === 0 ? (
-                        <p className="statistics-recent__empty">
-                            Your completed matches will appear here.
+                    {categories.length === 0 ? (
+                        <p className="statistics-categories__empty">
+                            {hasStats ? 'Play a match to discover your favorite categories.' : 'Your categories will appear here.'}
                         </p>
                     ) : (
-                        <ul className="statistics-recent__list">
-                            {matches.slice(0, 5).map((match) => (
-                                <li className="statistics-match" key={match.matchId}>
-                                    <span className={`statistics-match__result ${match.won ? 'statistics-match__result--win' : 'statistics-match__result--loss'}`}>
-                                        <span aria-hidden="true">{match.won ? '✓' : '×'}</span>
-                                        {match.won ? 'Won' : 'Lost'}
+                        <ol className="statistics-category-list">
+                            {categories.map((category, index) => (
+                                <li className="statistics-category" key={category.category}>
+                                    <span className="statistics-category__rank">{index + 1}</span>
+                                    <span className="statistics-category__name">{category.category}</span>
+                                    <span className="statistics-category__count">
+                                        {category.gamesPlayed} {category.gamesPlayed === 1 ? 'game' : 'games'}
                                     </span>
-                                    <span className="statistics-match__opponent">vs. {match.opponentName || 'Opponent'}</span>
-                                    <span className="statistics-match__questions">
-                                        {match.questionsAsked} {match.questionsAsked === 1 ? 'question' : 'questions'}
-                                    </span>
-                                    <time className="statistics-match__date" dateTime={match.completedAt}>
-                                        {formatMatchDate(match.completedAt)}
-                                    </time>
                                 </li>
                             ))}
-                        </ul>
+                        </ol>
                     )}
                 </section>
 
-                <p className="statistics-panel__note">Saved on this browser for {playerName}.</p>
+                <p className="statistics-panel__note">Synced from {playerName}&apos;s completed matches.</p>
             </section>
         </div>
     );

@@ -13,7 +13,6 @@ import RoomChat from './components/RoomChat';
 import StatisticsPanel from './components/StatisticsPanel';
 
 const ROOM_SESSION_KEY = 'guesswhoRoomSession';
-const PLAYER_STATS_STORAGE_PREFIX = 'guesswhoPlayerStats:';
 const POPUP_DURATION_MS = 8000;
 const WRONG_GUESS_POPUP_MS = 5000;
 const BYSTANDER_POPUP_MS = 6000;
@@ -122,38 +121,19 @@ function getSavedRoomSession() {
     }
 }
 
-function getPlayerStatsStorageKey(playerName) {
-    return `${PLAYER_STATS_STORAGE_PREFIX}${encodeURIComponent(playerName.trim().toLowerCase())}`;
-}
-
-function readPlayerMatches(playerName) {
-    const raw = localStorage.getItem(getPlayerStatsStorageKey(playerName));
-    if (!raw) return [];
-
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) {
-        throw new Error('Saved player statistics have an invalid format.');
-    }
-
-    return parsed.filter(match =>
-        match &&
-        typeof match.matchId === 'string' &&
-        typeof match.won === 'boolean' &&
-        Number.isFinite(match.questionsAsked)
-    );
-}
-
 function GuessWhoContent() {
     const [currentUser, setCurrentUser] = useState(null);
     const [roomSession, setRoomSession] = useState(getSavedRoomSession);
     const [roomState, setRoomState] = useState(null);
+    const [isRoomActive, setIsRoomActive] = useState(false);
     const [isConfiguringRoom, setIsConfiguringRoom] = useState(false);
     const [configuredSettings, setConfiguredSettings] = useState({
         playersCount: 2,
         gameMode: 'EveryoneVsEveryone',
     });
-    const [playerMatches, setPlayerMatches] = useState([]);
+    const [playerStats, setPlayerStats] = useState(null);
     const [statisticsError, setStatisticsError] = useState('');
+    const [isLoadingStatistics, setIsLoadingStatistics] = useState(false);
     const [showStatistics, setShowStatistics] = useState(false);
     const [categories, setCategories] = useState([]);
     const [selectedCategory, setSelectedCategory] = useState('');
@@ -281,10 +261,10 @@ function GuessWhoContent() {
             .catch(() => setGameError('Could not load categories.'));
     }, [currentUser]);
 
-    const activeRoomSession = roomSession?.playerName === currentUser ? roomSession : null;
+    const savedRoomSession = roomSession?.playerName === currentUser ? roomSession : null;
+    const activeRoomSession = isRoomActive ? savedRoomSession : null;
     const myPlayerId = roomState?.playerId || activeRoomSession?.playerId || '';
     const myRole = roomState?.role || activeRoomSession?.role;
-    const activeRoomCode = activeRoomSession?.roomCode;
     const gameMode =
         roomState?.gameMode
         ?? roomState?.GameMode
@@ -305,57 +285,6 @@ function GuessWhoContent() {
         return (q?.askedByRole || q?.AskedByRole || q?.playerId || q?.PlayerId) === myRole;
     }, [myPlayerId, myRole]);
     const closeStatistics = useCallback(() => setShowStatistics(false), []);
-
-    useEffect(() => {
-        if (!currentUser || !activeRoomCode || roomState?.status !== 'GameOver' || !myPlayerId) return;
-
-        const completedState = latestRoomStateRef.current;
-        if (!completedState) return;
-        const winnerPlayerId = String(completedState.winnerPlayerId ?? completedState.WinnerPlayerId ?? '');
-        const winnerRole = completedState.winnerRole ?? completedState.WinnerRole;
-        if (!winnerPlayerId && !winnerRole) return;
-
-        const roundNumber = completedState.roundNumber ?? completedState.RoundNumber ?? 1;
-        const matchId = `${activeRoomCode}:${roundNumber}:${myPlayerId}`;
-        const questionHistory = Array.isArray(completedState.questionHistory) ? completedState.questionHistory : [];
-        const completedPlayers = Array.isArray(completedState.players) ? completedState.players : [];
-        const opponentNames = completedPlayers
-            .filter(player => String(player?.playerId ?? player?.PlayerId ?? '').toLowerCase() !== myPlayerId.toLowerCase())
-            .map(player => player?.name ?? player?.Name)
-            .filter(Boolean);
-
-        const match = {
-            matchId,
-            won: winnerPlayerId
-                ? winnerPlayerId.toLowerCase() === myPlayerId.toLowerCase()
-                : winnerRole === myRole,
-            questionsAsked: questionHistory.filter(isQuestionAskedByMe).length,
-            opponentName: opponentNames.join(', ') || 'Opponent',
-            completedAt: new Date().toISOString(),
-        };
-
-        try {
-            const savedMatches = readPlayerMatches(currentUser);
-            if (savedMatches.some(savedMatch => savedMatch.matchId === matchId)) {
-                return;
-            }
-
-            const updatedMatches = [match, ...savedMatches];
-            localStorage.setItem(getPlayerStatsStorageKey(currentUser), JSON.stringify(updatedMatches));
-            setPlayerMatches(updatedMatches);
-            setStatisticsError('');
-        } catch (error) {
-            console.error('Completed match statistics could not be saved:', error);
-            setStatisticsError('This match could not be saved to your browser statistics.');
-        }
-    }, [
-        activeRoomCode,
-        currentUser,
-        isQuestionAskedByMe,
-        myPlayerId,
-        myRole,
-        roomState?.status,
-    ]);
 
     useEffect(() => {
         const availableIds = opponents.map(o => String(o?.playerId ?? o?.PlayerId ?? ''));
@@ -395,6 +324,12 @@ function GuessWhoContent() {
                 const res = await fetch(
                     `/api/rooms/${encodeURIComponent(activeRoomSession.roomCode)}/state?playerId=${encodeURIComponent(activeRoomSession.playerId)}`
                 );
+                if (res.status === 401 || res.status === 404) {
+                    isActive = false;
+                    setIsRoomActive(false);
+                    setGameError('This saved room is no longer available. Forget it or join another room.');
+                    return;
+                }
                 if (!res.ok) throw new Error(`HTTP error! status: ${res.status}`);
                 const state = await res.json();
                 if (!isActive || requestedVersion !== roomStateVersion.current) return;
@@ -579,6 +514,7 @@ function GuessWhoContent() {
 
     const enterRoom = (membership) => {
         if (membership?.needsSetup) {
+            setIsRoomActive(false);
             setGameError('');
             setIsConfiguringRoom(true);
             return;
@@ -595,6 +531,7 @@ function GuessWhoContent() {
         pendingWrongGuessCardRef.current = null;
         localStorage.setItem(ROOM_SESSION_KEY, JSON.stringify(session));
         setIsConfiguringRoom(false);
+        setIsRoomActive(true);
         setRoomSession(session);
         setRoomState(membership?.room ?? null);
         setDismissedPromptKey('');
@@ -665,6 +602,7 @@ function GuessWhoContent() {
             pendingWrongGuessCardRef.current = null;
             localStorage.setItem(ROOM_SESSION_KEY, JSON.stringify(session));
             setIsConfiguringRoom(false);
+            setIsRoomActive(true);
             setRoomSession(session);
             setRoomState(initialRoom);
             setDismissedPromptKey('');
@@ -676,7 +614,7 @@ function GuessWhoContent() {
         }
     };
 
-    const leaveRoom = () => {
+    const leaveRoom = (keepSession = false) => {
         roomStateVersion.current += 1;
         latestRoomStateRef.current = null;
         lastRoundNumberRef.current = null;
@@ -685,9 +623,12 @@ function GuessWhoContent() {
         lastSeenBystanderKeyRef.current = '';
         prevMyScoreRef.current = 0;
         pendingWrongGuessCardRef.current = null;
-        localStorage.removeItem(ROOM_SESSION_KEY);
+        if (!keepSession) {
+            localStorage.removeItem(ROOM_SESSION_KEY);
+            setRoomSession(null);
+        }
         setIsConfiguringRoom(false);
-        setRoomSession(null);
+        setIsRoomActive(false);
         setRoomState(null);
         setDismissedPromptKey('');
         setCopiedRoomCode(false);
@@ -733,16 +674,46 @@ function GuessWhoContent() {
         }
     };
 
-    const openStatistics = () => {
+    const resumeRoomSession = () => {
+        if (!savedRoomSession) return;
+        roomStateVersion.current += 1;
+        latestRoomStateRef.current = null;
+        lastRoundNumberRef.current = null;
+        setRoomState(null);
+        setGameError('');
+        setIsRoomActive(true);
+    };
+
+    const forgetRoomSession = () => {
+        roomStateVersion.current += 1;
+        localStorage.removeItem(ROOM_SESSION_KEY);
+        setRoomSession(null);
+        setRoomState(null);
+        setIsRoomActive(false);
+        setGameError('');
+    };
+
+    const openStatistics = async () => {
+        setShowStatistics(true);
+        setIsLoadingStatistics(true);
+        setStatisticsError('');
         try {
-            setPlayerMatches(readPlayerMatches(currentUser));
-            setStatisticsError('');
+            const response = await fetch('/api/player-stats/me');
+            const data = await response.json().catch(() => ({}));
+            if (!response.ok) {
+                if (response.status === 401) {
+                    throw new Error('Your sign-in has expired. Log in again to view your statistics.');
+                }
+                throw new Error(data.detail || data.message || 'Could not load player statistics.');
+            }
+            setPlayerStats(data);
         } catch (error) {
             console.error('Player statistics could not be loaded:', error);
-            setPlayerMatches([]);
-            setStatisticsError('Saved statistics could not be loaded from this browser.');
+            setPlayerStats(null);
+            setStatisticsError(error?.message || 'Could not load player statistics.');
+        } finally {
+            setIsLoadingStatistics(false);
         }
-        setShowStatistics(true);
     };
 
     const handleStartMatch = async () => {
@@ -1621,23 +1592,23 @@ function GuessWhoContent() {
 
             <div className="game-nav-bar">
                 <div className="nav-left-group">
-                    <button
-                        type="button"
-                        className="reset-board-btn statistics-trigger"
-                        onClick={openStatistics}
-                    >
-                        <span className="statistics-trigger__icon" aria-hidden="true">📊</span>
-                        <span>My Stats</span>
-                    </button>
                     {activeRoomSession && (
                         <>
+                            <button
+                                type="button"
+                                className="reset-board-btn statistics-trigger"
+                                onClick={openStatistics}
+                            >
+                                <span className="statistics-trigger__icon" aria-hidden="true">📊</span>
+                                <span>My Stats</span>
+                            </button>
                             {isPlaying && (
                                 <button type="button" className="reset-board-btn" onClick={resetBoard} disabled={isSubmitting}>
                                     Reset Board
                                 </button>
                             )}
-                            <button type="button" className="reset-board-btn" onClick={leaveRoom}>
-                                Leave Room
+                            <button type="button" className="reset-board-btn" onClick={() => leaveRoom(true)}>
+                                Back to Lobby
                             </button>
                         </>
                     )}
@@ -1652,8 +1623,9 @@ function GuessWhoContent() {
                         className="change-deck-btn"
                         onClick={() => {
                             setShowStatistics(false);
-                            setPlayerMatches([]);
+                            setPlayerStats(null);
                             setStatisticsError('');
+                            setIsRoomActive(false);
                             setIsConfiguringRoom(false);
                             setCurrentUser(null);
                         }}
@@ -1851,7 +1823,16 @@ function GuessWhoContent() {
                     isSubmitting={isSubmitting}
                 />
             ) : !activeRoomSession ? (
-                <RoomLobby playerName={currentUser} onRoomReady={enterRoom} disabled={isSubmitting} />
+                <RoomLobby
+                    playerName={currentUser}
+                    activeSession={savedRoomSession}
+                    onRoomReady={enterRoom}
+                    onResumeSession={resumeRoomSession}
+                    onForgetSession={forgetRoomSession}
+                    onOpenStatistics={openStatistics}
+                    isLoadingStatistics={isLoadingStatistics}
+                    disabled={isSubmitting}
+                />
             ) : !roomStatus || roomStatus === 'WaitingForPlayer' ? (
                 <section className="panel room-waiting">
                     <h2>
@@ -2139,9 +2120,10 @@ function GuessWhoContent() {
 
             {showStatistics && (
                 <StatisticsPanel
-                    matches={playerMatches}
+                    stats={playerStats}
                     playerName={currentUser}
                     error={statisticsError}
+                    isLoading={isLoadingStatistics}
                     onClose={closeStatistics}
                 />
             )}
