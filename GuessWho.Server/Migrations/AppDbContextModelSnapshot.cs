@@ -110,6 +110,14 @@ namespace GuessWho.Server.Migrations
                     b.Property<string>("PendingQuestion")
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("PendingQuestionAnsweredPlayerIdsJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("PendingQuestionAnswersJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("PendingQuestionAskedByPlayerId")
                         .HasColumnType("TEXT");
 
@@ -117,6 +125,14 @@ namespace GuessWho.Server.Migrations
                         .HasColumnType("TEXT");
 
                     b.Property<string>("PendingQuestionTargetPlayerId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("PendingQuestionTargetPlayerIdsJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("PlayerBonusPointsJson")
+                        .IsRequired()
                         .HasColumnType("TEXT");
 
                     b.Property<int?>("ProposedBoardSize")
@@ -186,6 +202,7 @@ namespace GuessWho.Server.Migrations
                         .HasColumnType("TEXT");
 
                     b.Property<string>("AskedByPlayerId")
+                        .HasMaxLength(64)
                         .HasColumnType("TEXT");
 
                     b.Property<string>("AskedByRole")
@@ -204,9 +221,11 @@ namespace GuessWho.Server.Migrations
                         .HasColumnType("INTEGER");
 
                     b.Property<string>("TargetPlayerId")
+                        .HasMaxLength(64)
                         .HasColumnType("TEXT");
 
                     b.Property<string>("TargetPlayerName")
+                        .HasMaxLength(64)
                         .HasColumnType("TEXT");
 
                     b.HasKey("Id");

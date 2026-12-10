@@ -18,6 +18,11 @@ public sealed record RoomQuestionHistoryResponse(
     string? TargetPlayerId = null,
     string? TargetPlayerName = null);
 
+public sealed record RoomPollAnswerResponse(
+    string PlayerId,
+    string PlayerName,
+    bool IsTrue);
+
 public sealed record RoomChatMessage(
     string Id,
     string SenderName,
@@ -35,7 +40,8 @@ public sealed record RoomPlayerSummaryResponse(
     bool HasSelectedTarget,
     int OpenCardsCount,
     IReadOnlyList<string> GuessedTargetPlayerIds,
-    bool IsCurrentTurn);
+    bool IsCurrentTurn,
+    int BonusPoints = 0);
 
 public sealed record RoomStateResponse(
     string RoomCode,
@@ -60,4 +66,10 @@ public sealed record RoomStateResponse(
     string GameMode = "EveryoneVsEveryone",
     int TargetPlayerCount = 2,
     string? CurrentTurnPlayerId = null,
-    IReadOnlyList<RoomPlayerSummaryResponse>? Players = null);
+    IReadOnlyList<RoomPlayerSummaryResponse>? Players = null,
+    string? PendingQuestionAskedByPlayerId = null,
+    string? PendingQuestionTargetPlayerId = null,
+    IReadOnlyList<string>? PendingQuestionTargetPlayerIds = null,
+    IReadOnlyList<string>? PendingQuestionAnsweredPlayerIds = null,
+    IReadOnlyList<RoomPollAnswerResponse>? PendingQuestionAnswers = null,
+    int MyBonusPoints = 0);

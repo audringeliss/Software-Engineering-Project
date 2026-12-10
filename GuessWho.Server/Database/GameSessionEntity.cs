@@ -33,6 +33,10 @@ public sealed class GameSessionEntity
     public string? PendingQuestionAskedByRole { get; set; }
     public string? PendingQuestionAskedByPlayerId { get; set; }
     public string? PendingQuestionTargetPlayerId { get; set; }
+    public string PendingQuestionTargetPlayerIdsJson { get; set; } = "[]";
+    public string PendingQuestionAnsweredPlayerIdsJson { get; set; } = "[]";
+    public string PendingQuestionAnswersJson { get; set; } = "[]";
+    public string PlayerBonusPointsJson { get; set; } = "{}";
     public string? LastWrongGuessId { get; set; }
     public string? LastWrongGuessByRole { get; set; }
     public string? LastWrongGuessByPlayerId { get; set; }

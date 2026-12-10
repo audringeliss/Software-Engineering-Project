@@ -20,12 +20,17 @@ public sealed class GameRoom
     public const int TurnDurationSeconds = 60;
     public const int MinPlayers = 2;
     public const int MaxPlayers = 4;
+    public const int MysteryDetectiveBonusQuestionThreshold = 4;
+    public const int MysteryDetectiveBonusPoints = 1;
 
     public string Code { get; init; } = string.Empty;
     public DateTime CreatedAt { get; init; } = DateTime.UtcNow;
     public DateTime LastActivityAt { get; set; } = DateTime.UtcNow;
     public string GameMode { get; set; } = "EveryoneVsEveryone";
     public int TargetPlayerCount { get; set; } = MinPlayers;
+
+    public bool IsMysteryDetective =>
+        string.Equals(GameMode, "MysteryDetective", StringComparison.OrdinalIgnoreCase);
 
     public List<RoomPlayerSeat> Players { get; } = new();
 
@@ -72,6 +77,10 @@ public sealed class GameRoom
     public string? PendingQuestionAskedByRole { get; set; }
     public string? PendingQuestionAskedByPlayerId { get; set; }
     public string? PendingQuestionTargetPlayerId { get; set; }
+    public List<string> PendingQuestionTargetPlayerIds { get; } = new();
+    public List<string> PendingQuestionAnsweredPlayerIds { get; } = new();
+    public List<RoomPollAnswerResponse> PendingQuestionAnswers { get; } = new();
+    public Dictionary<string, int> PlayerBonusPoints { get; } = new(StringComparer.OrdinalIgnoreCase);
 
     public string? LastWrongGuessId { get; set; }
     public string? LastWrongGuessByRole { get; set; }
@@ -100,6 +109,75 @@ public sealed class GameRoom
         string.IsNullOrWhiteSpace(role)
             ? null
             : Players.FirstOrDefault(p => string.Equals(p.Role, role, StringComparison.OrdinalIgnoreCase));
+
+    public int GetBonusPoints(string? playerId) =>
+        !string.IsNullOrWhiteSpace(playerId) && PlayerBonusPoints.TryGetValue(playerId, out var pts)
+            ? pts
+            : 0;
+
+    public void AddBonusPoints(string playerId, int delta)
+    {
+        if (string.IsNullOrWhiteSpace(playerId) || delta == 0) return;
+        PlayerBonusPoints[playerId] = GetBonusPoints(playerId) + delta;
+    }
+
+    public void ClearPendingQuestion()
+    {
+        PendingQuestion = null;
+        PendingQuestionAskedByRole = null;
+        PendingQuestionAskedByPlayerId = null;
+        PendingQuestionTargetPlayerId = null;
+        PendingQuestionTargetPlayerIds.Clear();
+        PendingQuestionAnsweredPlayerIds.Clear();
+        PendingQuestionAnswers.Clear();
+    }
+
+    public IReadOnlyList<string> GetEffectivePendingTargets()
+    {
+        if (PendingQuestionTargetPlayerIds.Count > 0)
+        {
+            return PendingQuestionTargetPlayerIds;
+        }
+
+        if (!string.IsNullOrWhiteSpace(PendingQuestionTargetPlayerId))
+        {
+            return new[] { PendingQuestionTargetPlayerId };
+        }
+
+        return Array.Empty<string>();
+    }
+
+    public bool AllPlayersGuessedAllOpponents()
+    {
+        var ordered = GetOrderedPlayers();
+        if (ordered.Count < MinPlayers) return false;
+
+        foreach (var player in ordered)
+        {
+            var opps = ordered.Where(p => !string.Equals(p.PlayerId, player.PlayerId, StringComparison.OrdinalIgnoreCase));
+            if (opps.Any(opp => !player.GuessedTargetPlayerIds.Contains(opp.PlayerId)))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    public RoomPlayerSeat? DetermineMysteryDetectiveWinner()
+    {
+        var ordered = GetOrderedPlayers();
+        if (ordered.Count == 0) return null;
+
+        return ordered
+            .OrderByDescending(p => p.Score)
+            .ThenByDescending(p => GetBonusPoints(p.PlayerId))
+            .ThenBy(p => QuestionHistory.Count(q =>
+                string.Equals(q.AskedByPlayerId, p.PlayerId, StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(q.AskedByRole, p.Role, StringComparison.OrdinalIgnoreCase)))
+            .ThenBy(p => p.SeatIndex)
+            .FirstOrDefault();
+    }
 
     public string GetNextTurnPlayerId(string? currentPlayerId)
     {
@@ -247,19 +325,25 @@ public sealed class GameRoom
             return null;
         }
 
+        var askerId = PendingQuestionAskedByPlayerId ?? GetPlayerByRole(PendingQuestionAskedByRole)?.PlayerId;
+        var expectedTargets = GetEffectivePendingTargets();
+        var unansweredTarget = expectedTargets
+            .Select(id => GetPlayerById(id))
+            .FirstOrDefault(p => p is not null && !PendingQuestionAnsweredPlayerIds.Contains(p.PlayerId, StringComparer.OrdinalIgnoreCase));
+
         var timedOutPlayer = PendingQuestion is null
             ? GetPlayerById(CurrentTurnPlayerId) ?? GetPlayerByRole(CurrentTurnRole) ?? ordered[0]
-            : GetPlayerById(PendingQuestionTargetPlayerId)
-              ?? ordered.FirstOrDefault(p => !string.Equals(p.PlayerId, PendingQuestionAskedByPlayerId ?? GetPlayerByRole(PendingQuestionAskedByRole)?.PlayerId, StringComparison.OrdinalIgnoreCase))
+            : unansweredTarget
+              ?? GetPlayerById(PendingQuestionTargetPlayerId)
+              ?? ordered.FirstOrDefault(p => !string.Equals(p.PlayerId, askerId, StringComparison.OrdinalIgnoreCase))
               ?? ordered[0];
 
         var nextPlayerId = GetNextTurnPlayerId(CurrentTurnPlayerId ?? GetPlayerByRole(CurrentTurnRole)?.PlayerId);
         SetCurrentTurnPlayer(nextPlayerId);
 
-        PendingQuestion = null;
-        PendingQuestionAskedByRole = null;
-        PendingQuestionAskedByPlayerId = null;
-        PendingQuestionTargetPlayerId = null;
+        // Partial answers in MysteryDetective are already recorded in QuestionHistory when submitted,
+        // so clearing the pending poll preserves all answers collected before the deadline.
+        ClearPendingQuestion();
         LastWrongGuessId = null;
         LastWrongGuessByRole = null;
         LastWrongGuessByPlayerId = null;
@@ -348,6 +432,7 @@ public sealed class GameRoom
         JoinerTargetCardId = null;
         CreatorFlippedCardIds.Clear();
         JoinerFlippedCardIds.Clear();
+        PlayerBonusPoints.Clear();
         foreach (var p in ordered)
         {
             p.TargetCardId = null;
@@ -356,10 +441,7 @@ public sealed class GameRoom
             p.GuessedTargetPlayerIds.Clear();
         }
         TurnDeadlineAt = null;
-        PendingQuestion = null;
-        PendingQuestionAskedByRole = null;
-        PendingQuestionAskedByPlayerId = null;
-        PendingQuestionTargetPlayerId = null;
+        ClearPendingQuestion();
         LastWrongGuessId = null;
         LastWrongGuessByRole = null;
         LastWrongGuessByPlayerId = null;

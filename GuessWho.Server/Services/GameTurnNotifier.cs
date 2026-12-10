@@ -41,6 +41,9 @@ public sealed class GameTurnNotifier
                 PendingQuestionAskedByRole = room.PendingQuestionAskedByRole,
                 PendingQuestionAskedByPlayerId = room.PendingQuestionAskedByPlayerId,
                 PendingQuestionTargetPlayerId = room.PendingQuestionTargetPlayerId,
+                PendingQuestionTargetPlayerIds = room.PendingQuestionTargetPlayerIds.ToList(),
+                PendingQuestionAnsweredPlayerIds = room.PendingQuestionAnsweredPlayerIds.ToList(),
+                PendingQuestionAnswers = room.PendingQuestionAnswers.ToList(),
                 WinnerRole = room.WinnerRole,
                 WinnerPlayerId = room.WinnerPlayerId,
                 Players = orderedPlayers.Select(p => new
@@ -51,6 +54,7 @@ public sealed class GameTurnNotifier
                     p.SeatIndex,
                     p.IsHost,
                     p.Score,
+                    BonusPoints = room.GetBonusPoints(p.PlayerId),
                     HasSelectedTarget = !string.IsNullOrWhiteSpace(p.TargetCardId),
                     OpenCardsCount = Math.Max(0, room.Board.Count - p.FlippedCardIds.Count),
                     GuessedTargetPlayerIds = p.GuessedTargetPlayerIds.ToList(),

@@ -7,6 +7,7 @@ import SecretCardSelector from './components/SecretCardSelector';
 import QnaHistory from './components/QnaHistory';
 import QuestionPanel from './components/QuestionPanel';
 import RoomLobby from './components/RoomLobby';
+import RoomSetup from './components/RoomSetup';
 import GuessModal from './components/GuessModal';
 import RoomChat from './components/RoomChat';
 import StatisticsPanel from './components/StatisticsPanel';
@@ -15,6 +16,7 @@ const ROOM_SESSION_KEY = 'guesswhoRoomSession';
 const PLAYER_STATS_STORAGE_PREFIX = 'guesswhoPlayerStats:';
 const POPUP_DURATION_MS = 8000;
 const WRONG_GUESS_POPUP_MS = 5000;
+const BYSTANDER_POPUP_MS = 6000;
 const MAX_TURN_SECONDS = 60;
 
 const PHASE_ORDER = {
@@ -145,6 +147,11 @@ function GuessWhoContent() {
     const [currentUser, setCurrentUser] = useState(null);
     const [roomSession, setRoomSession] = useState(getSavedRoomSession);
     const [roomState, setRoomState] = useState(null);
+    const [isConfiguringRoom, setIsConfiguringRoom] = useState(false);
+    const [configuredSettings, setConfiguredSettings] = useState({
+        playersCount: 2,
+        gameMode: 'EveryoneVsEveryone',
+    });
     const [playerMatches, setPlayerMatches] = useState([]);
     const [statisticsError, setStatisticsError] = useState('');
     const [showStatistics, setShowStatistics] = useState(false);
@@ -160,16 +167,19 @@ function GuessWhoContent() {
     const [gameError, setGameError] = useState('');
     const [wrongGuessPopup, setWrongGuessPopup] = useState(null);
     const [correctGuessPopup, setCorrectGuessPopup] = useState(null);
+    const [bystanderQuestionPopup, setBystanderQuestionPopup] = useState(null);
     const [isSubmitting, setIsSubmitting] = useState(false);
     const [showGuessModal, setShowGuessModal] = useState(false);
     const [showOpponentDeckModal, setShowOpponentDeckModal] = useState(false);
     const [answerPopup, setAnswerPopup] = useState(null);
+    const [dismissedPromptKey, setDismissedPromptKey] = useState('');
     const [copiedRoomCode, setCopiedRoomCode] = useState(false);
     const roomStateVersion = useRef(0);
     const latestRoomStateRef = useRef(null);
     const lastRoundNumberRef = useRef(null);
     const prevMyHistoryCountRef = useRef(0);
     const lastSeenWrongGuessIdRef = useRef(null);
+    const lastSeenBystanderKeyRef = useRef('');
     const prevMyScoreRef = useRef(0);
     const pendingWrongGuessCardRef = useRef(null);
 
@@ -194,8 +204,11 @@ function GuessWhoContent() {
         setAnswerPopup(null);
         setWrongGuessPopup(null);
         setCorrectGuessPopup(null);
+        setBystanderQuestionPopup(null);
+        setDismissedPromptKey('');
         prevMyHistoryCountRef.current = 0;
         lastSeenWrongGuessIdRef.current = null;
+        lastSeenBystanderKeyRef.current = '';
         prevMyScoreRef.current = 0;
         pendingWrongGuessCardRef.current = null;
         return true;
@@ -272,6 +285,12 @@ function GuessWhoContent() {
     const myPlayerId = roomState?.playerId || activeRoomSession?.playerId || '';
     const myRole = roomState?.role || activeRoomSession?.role;
     const activeRoomCode = activeRoomSession?.roomCode;
+    const gameMode =
+        roomState?.gameMode
+        ?? roomState?.GameMode
+        ?? configuredSettings.gameMode
+        ?? 'EveryoneVsEveryone';
+    const isMysteryDetective = String(gameMode).toLowerCase() === 'mysterydetective';
     const players = Array.isArray(roomState?.players) ? roomState.players : [];
     const opponents = players.filter(
         p => String(p?.playerId ?? p?.PlayerId ?? '').toLowerCase() !== String(myPlayerId).toLowerCase()
@@ -400,7 +419,7 @@ function GuessWhoContent() {
         };
     }, [activeRoomSession]);
 
-    const getPlayerNameById = (pid, fallbackRole = '') => {
+    const getPlayerNameById = useCallback((pid, fallbackRole = '') => {
         if (pid) {
             const found = players.find(p => String(p?.playerId ?? p?.PlayerId ?? '').toLowerCase() === String(pid).toLowerCase());
             if (found?.name || found?.Name) return found.name || found.Name;
@@ -408,9 +427,10 @@ function GuessWhoContent() {
         if (fallbackRole === 'creator') return roomState?.creatorName || 'Player 1';
         if (fallbackRole === 'joiner') return roomState?.joinerName || 'Player 2';
         return 'Opponent';
-    };
+    }, [players, roomState?.creatorName, roomState?.joinerName]);
 
     const currentMyScore = Number(roomState?.myScore ?? 0);
+    const currentMyBonus = Number(roomState?.myBonusPoints ?? roomState?.MyBonusPoints ?? 0);
     useEffect(() => {
         if (!activeRoomSession) {
             prevMyScoreRef.current = 0;
@@ -418,14 +438,17 @@ function GuessWhoContent() {
             return;
         }
         if (currentMyScore > prevMyScoreRef.current && roomState?.status === 'Playing') {
+            const earnedPoints = currentMyScore - prevMyScoreRef.current;
             setCorrectGuessPopup({
                 id: Date.now(),
-                title: 'Correct guess! +1 point',
-                subtitle: 'Turn passed to the next player.',
+                title: `Correct guess! +${earnedPoints} point${earnedPoints === 1 ? '' : 's'}`,
+                subtitle: isMysteryDetective && currentMyBonus > 0
+                    ? 'Includes speed deduction bonus! Turn passed to the next player.'
+                    : 'Turn passed to the next player.',
             });
         }
         prevMyScoreRef.current = currentMyScore;
-    }, [activeRoomSession, currentMyScore, roomState?.status]);
+    }, [activeRoomSession, currentMyScore, currentMyBonus, isMysteryDetective, roomState?.status]);
 
     useEffect(() => {
         if (!correctGuessPopup) return;
@@ -471,6 +494,7 @@ function GuessWhoContent() {
         });
     }, [
         activeRoomSession,
+        getPlayerNameById,
         myPlayerId,
         players,
         roomState?.lastWrongGuessId,
@@ -512,11 +536,13 @@ function GuessWhoContent() {
             const rawAnswer = latest?.answer ?? latest?.Answer ?? '';
             const isTrue = String(rawAnswer).toLowerCase() === 'true';
             const targetId = latest?.targetPlayerId ?? latest?.TargetPlayerId ?? '';
-            const opponentLabel = targetId
-                ? getPlayerNameById(targetId)
-                : opponents.length === 1
-                    ? (opponents[0]?.name || opponents[0]?.Name || 'Opponent')
-                    : 'Opponent';
+            const opponentLabel = latest?.targetPlayerName
+                || latest?.TargetPlayerName
+                || (targetId
+                    ? getPlayerNameById(targetId)
+                    : opponents.length === 1
+                        ? (opponents[0]?.name || opponents[0]?.Name || 'Opponent')
+                        : 'Opponent');
 
             setAnswerPopup({
                 id: Date.now(),
@@ -535,6 +561,8 @@ function GuessWhoContent() {
         players,
         opponents,
         activeRoomSession,
+        getPlayerNameById,
+        isQuestionAskedByMe,
     ]);
 
     useEffect(() => {
@@ -550,17 +578,26 @@ function GuessWhoContent() {
     };
 
     const enterRoom = (membership) => {
+        if (membership?.needsSetup) {
+            setGameError('');
+            setIsConfiguringRoom(true);
+            return;
+        }
+
         const session = { ...membership, playerName: currentUser };
         roomStateVersion.current += 1;
         latestRoomStateRef.current = null;
         lastRoundNumberRef.current = null;
         prevMyHistoryCountRef.current = 0;
         lastSeenWrongGuessIdRef.current = null;
+        lastSeenBystanderKeyRef.current = '';
         prevMyScoreRef.current = 0;
         pendingWrongGuessCardRef.current = null;
         localStorage.setItem(ROOM_SESSION_KEY, JSON.stringify(session));
+        setIsConfiguringRoom(false);
         setRoomSession(session);
-        setRoomState(null);
+        setRoomState(membership?.room ?? null);
+        setDismissedPromptKey('');
         setCopiedRoomCode(false);
         setSelectedCategory('');
         setSelectedQuestionTargetId('');
@@ -573,7 +610,70 @@ function GuessWhoContent() {
         setAnswerPopup(null);
         setWrongGuessPopup(null);
         setCorrectGuessPopup(null);
+        setBystanderQuestionPopup(null);
         setGameError('');
+    };
+
+    const handleConfirmRoomSetup = async ({ playersCount, gameMode: chosenMode }) => {
+        if (!currentUser || isSubmitting) return;
+        setIsSubmitting(true);
+        setGameError('');
+        try {
+            const res = await fetch('/api/rooms', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    playerName: currentUser,
+                    maxPlayers: playersCount,
+                    targetPlayerCount: playersCount,
+                    gameMode: chosenMode,
+                }),
+            });
+
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) {
+                throw new Error(data.message || data.error || 'Could not create room.');
+            }
+
+            const roomCode = data.roomCode ?? data.RoomCode ?? data.room?.roomCode ?? data.room?.RoomCode ?? '';
+            const playerId = data.playerId ?? data.PlayerId ?? '';
+            const role = data.role ?? data.Role ?? 'creator';
+            const initialRoom = {
+                ...(data.room ?? data.Room ?? {}),
+                status: (data.room ?? data.Room)?.status ?? 'WaitingForPlayer',
+                maxPlayers: playersCount,
+                targetPlayerCount: playersCount,
+                gameMode: chosenMode,
+                GameMode: chosenMode,
+            };
+
+            setConfiguredSettings({ playersCount, gameMode: chosenMode });
+
+            const session = {
+                roomCode,
+                playerId,
+                role,
+                playerName: currentUser,
+            };
+            roomStateVersion.current += 1;
+            latestRoomStateRef.current = initialRoom;
+            lastRoundNumberRef.current = null;
+            prevMyHistoryCountRef.current = 0;
+            lastSeenWrongGuessIdRef.current = null;
+            lastSeenBystanderKeyRef.current = '';
+            prevMyScoreRef.current = 0;
+            pendingWrongGuessCardRef.current = null;
+            localStorage.setItem(ROOM_SESSION_KEY, JSON.stringify(session));
+            setIsConfiguringRoom(false);
+            setRoomSession(session);
+            setRoomState(initialRoom);
+            setDismissedPromptKey('');
+            setCopiedRoomCode(false);
+        } catch (err) {
+            setGameError(err?.message || 'Could not create room.');
+        } finally {
+            setIsSubmitting(false);
+        }
     };
 
     const leaveRoom = () => {
@@ -582,11 +682,14 @@ function GuessWhoContent() {
         lastRoundNumberRef.current = null;
         prevMyHistoryCountRef.current = 0;
         lastSeenWrongGuessIdRef.current = null;
+        lastSeenBystanderKeyRef.current = '';
         prevMyScoreRef.current = 0;
         pendingWrongGuessCardRef.current = null;
         localStorage.removeItem(ROOM_SESSION_KEY);
+        setIsConfiguringRoom(false);
         setRoomSession(null);
         setRoomState(null);
+        setDismissedPromptKey('');
         setCopiedRoomCode(false);
         setSelectedCategory('');
         setSelectedQuestionTargetId('');
@@ -600,6 +703,7 @@ function GuessWhoContent() {
         setAnswerPopup(null);
         setWrongGuessPopup(null);
         setCorrectGuessPopup(null);
+        setBystanderQuestionPopup(null);
         setGameError('');
     };
 
@@ -632,6 +736,7 @@ function GuessWhoContent() {
     const openStatistics = () => {
         try {
             setPlayerMatches(readPlayerMatches(currentUser));
+            setStatisticsError('');
         } catch (error) {
             console.error('Player statistics could not be loaded:', error);
             setPlayerMatches([]);
@@ -745,7 +850,7 @@ function GuessWhoContent() {
                 body: JSON.stringify({
                     playerId: activeRoomSession.playerId,
                     questionText: question,
-                    targetPlayerId: selectedQuestionTargetId || null,
+                    targetPlayerId: isMysteryDetective ? null : (selectedQuestionTargetId || null),
                 }),
             });
             if (!res.ok) throw new Error(await res.text());
@@ -872,15 +977,6 @@ function GuessWhoContent() {
         }
     };
 
-    if (!currentUser) {
-        return (
-            <div className="game-app">
-                <header className="game-header"><h1 className="game-title">GUESS WHO?</h1></header>
-                <Auth onLoginSuccess={setCurrentUser} />
-            </div>
-        );
-    }
-
     const safeCards = Array.isArray(cards) ? cards : [];
     const roomStatus = roomState?.status;
     const isGameOver = roomStatus === 'GameOver';
@@ -914,40 +1010,126 @@ function GuessWhoContent() {
         ? String(currentTurnPlayerId).toLowerCase() === String(myPlayerId).toLowerCase()
         : currentTurnRole === myRole;
 
+    const pendingQuestionText = roomState?.pendingQuestion ?? roomState?.PendingQuestion ?? '';
     const pendingAskerId = roomState?.pendingQuestionAskedByPlayerId ?? roomState?.PendingQuestionAskedByPlayerId ?? '';
     const pendingTargetId = roomState?.pendingQuestionTargetPlayerId ?? roomState?.PendingQuestionTargetPlayerId ?? '';
+    const pendingTargetIds = (roomState?.pendingQuestionTargetPlayerIds ?? roomState?.PendingQuestionTargetPlayerIds ?? []).map(String);
+    const pendingAnsweredIds = new Set(
+        (roomState?.pendingQuestionAnsweredPlayerIds ?? roomState?.PendingQuestionAnsweredPlayerIds ?? []).map(String)
+    );
+    const pendingAnswers = roomState?.pendingQuestionAnswers ?? roomState?.PendingQuestionAnswers ?? [];
+
+    const effectivePendingTargetIds = pendingTargetIds.length > 0
+        ? pendingTargetIds
+        : (pendingTargetId ? [String(pendingTargetId)] : []);
+
     const iAskedPending = pendingAskerId && myPlayerId
         ? String(pendingAskerId).toLowerCase() === String(myPlayerId).toLowerCase()
         : roomState?.pendingQuestionAskedByRole === myRole;
-    const isMyPendingAnswer = Boolean(roomState?.pendingQuestion) && !iAskedPending && (
-        !pendingTargetId || String(pendingTargetId).toLowerCase() === String(myPlayerId).toLowerCase()
-    );
+
+    const iAmTargetedForPending = effectivePendingTargetIds.length > 0
+        ? effectivePendingTargetIds.some(id => id.toLowerCase() === String(myPlayerId).toLowerCase())
+        : (!pendingTargetId || String(pendingTargetId).toLowerCase() === String(myPlayerId).toLowerCase());
+
+    const alreadyAnsweredPending = Boolean(myPlayerId) &&
+        Array.from(pendingAnsweredIds).some(id => id.toLowerCase() === String(myPlayerId).toLowerCase());
+
+    const isMyPendingAnswer = Boolean(pendingQuestionText) &&
+        !iAskedPending &&
+        iAmTargetedForPending &&
+        !alreadyAnsweredPending;
 
     const meSeat = players.find(
         p => String(p?.playerId ?? p?.PlayerId ?? '').toLowerCase() === String(myPlayerId).toLowerCase()
     );
     const myGuessedIds = new Set((meSeat?.guessedTargetPlayerIds ?? meSeat?.GuessedTargetPlayerIds ?? []).map(String));
-    const hasRemainingGuessTargets = opponents.some(o => !myGuessedIds.has(String(o?.playerId ?? o?.PlayerId ?? '')));
+    const solvedOpponentCount = opponents.filter(o =>
+        myGuessedIds.has(String(o?.playerId ?? o?.PlayerId ?? ''))
+    ).length;
+    const hasRemainingGuessTargets = opponents.length === 0
+        ? true
+        : solvedOpponentCount < opponents.length;
+    const allOpponentsSolved = opponents.length > 0 && solvedOpponentCount >= opponents.length;
 
     const canMakeGuess =
         isPlaying &&
         !isGameOver &&
         isMyTurn &&
-        !roomState?.pendingQuestion &&
+        !pendingQuestionText &&
         hasRemainingGuessTargets;
 
     const activeTurnName = getPlayerNameById(currentTurnPlayerId, currentTurnRole);
-    const pendingTargetName = getPlayerNameById(pendingTargetId);
+    const pendingResponderNames = effectivePendingTargetIds
+        .map(id => getPlayerNameById(id))
+        .filter(Boolean);
+    const pendingTargetName = pendingResponderNames.length > 0
+        ? pendingResponderNames.join(', ')
+        : getPlayerNameById(pendingTargetId);
     const pendingAskerName = getPlayerNameById(pendingAskerId, roomState?.pendingQuestionAskedByRole);
     const selectedQuestionTargetName = getPlayerNameById(selectedQuestionTargetId);
     const selectedGuessTargetName = getPlayerNameById(selectedGuessTargetId);
 
-    const turnCountdownLabel = roomState?.pendingQuestion
+    const isBystanderInMultiPlayerClassic =
+        isPlaying &&
+        !isMysteryDetective &&
+        players.length > 2 &&
+        Boolean(pendingQuestionText) &&
+        !iAskedPending &&
+        !iAmTargetedForPending;
+
+    useEffect(() => {
+        if (!activeRoomSession || !isBystanderInMultiPlayerClassic || !pendingQuestionText) {
+            if (!pendingQuestionText) {
+                lastSeenBystanderKeyRef.current = '';
+            }
+            setBystanderQuestionPopup(null);
+            return;
+        }
+
+        const promptKey = `${roomState?.roundNumber ?? 1}:${pendingAskerId}:${pendingTargetId}:${pendingQuestionText}`;
+        if (promptKey === lastSeenBystanderKeyRef.current) return;
+        lastSeenBystanderKeyRef.current = promptKey;
+
+        setBystanderQuestionPopup({
+            id: Date.now(),
+            askerName: pendingAskerName || 'A player',
+            targetName: pendingTargetName || 'an opponent',
+            question: pendingQuestionText,
+        });
+    }, [
+        activeRoomSession,
+        isBystanderInMultiPlayerClassic,
+        pendingAskerId,
+        pendingAskerName,
+        pendingQuestionText,
+        pendingTargetId,
+        pendingTargetName,
+        roomState?.roundNumber,
+    ]);
+
+    useEffect(() => {
+        if (!bystanderQuestionPopup) return;
+        const timer = window.setTimeout(() => setBystanderQuestionPopup(null), BYSTANDER_POPUP_MS);
+        return () => window.clearTimeout(timer);
+    }, [bystanderQuestionPopup]);
+
+    if (!currentUser) {
+        return (
+            <div className="game-app">
+                <header className="game-header"><h1 className="game-title">GUESS WHO?</h1></header>
+                <Auth onLoginSuccess={setCurrentUser} />
+            </div>
+        );
+    }
+
+    const turnCountdownLabel = pendingQuestionText
         ? iAskedPending
-            ? `${pendingTargetName || 'Opponent'} is answering`
+            ? `${pendingTargetName || 'Opponent'} answering`
             : isMyPendingAnswer
                 ? 'Your time to answer'
-                : `${pendingTargetName || 'Opponent'} is answering`
+                : isBystanderInMultiPlayerClassic
+                    ? `${pendingTargetName || 'Opponent'} answering • Moving on soon`
+                    : `${pendingTargetName || 'Opponent'} answering`
         : isMyTurn
             ? 'Your turn: ask or guess'
             : `${activeTurnName}'s turn: ask or guess`;
@@ -981,24 +1163,36 @@ function GuessWhoContent() {
     const rawHistory = Array.isArray(roomState?.questionHistory) ? roomState.questionHistory : [];
     const myFilteredHistory = rawHistory.filter(isQuestionAskedByMe);
 
-    const winnerPlayerId = roomState?.winnerPlayerId ?? roomState?.WinnerPlayerId ?? '';
-    const didIWin = winnerPlayerId && myPlayerId
-        ? String(winnerPlayerId).toLowerCase() === String(myPlayerId).toLowerCase()
-        : Boolean(roomState?.winnerRole && myRole && roomState.winnerRole === myRole);
-    const winnerLabel = roomState?.winnerName
-        || roomState?.WinnerName
-        || getPlayerNameById(winnerPlayerId, roomState?.winnerRole);
-
-    const revealedTargets = Array.isArray(roomState?.revealedOpponentTargets)
-        ? roomState.revealedOpponentTargets
-        : [];
-
     const rawMyTarget =
         roomState?.myTargetCard
         ?? roomState?.MyTargetCard
         ?? roomState?.opponentGuessTargetCard
         ?? roomState?.OpponentGuessTargetCard
         ?? null;
+    const mySecretCardName = rawMyTarget?.name ?? rawMyTarget?.Name ?? 'Your Secret Card';
+    const mySecretCardImage = rawMyTarget?.imageUrl ?? rawMyTarget?.ImageUrl ?? '';
+
+    const activeAnswerPromptKey = isMyPendingAnswer && pendingQuestionText
+        ? `${roomState?.roundNumber ?? 1}:${pendingAskerId}:${pendingQuestionText}`
+        : '';
+    const showAnswerTargetPopup = Boolean(activeAnswerPromptKey) && dismissedPromptKey !== activeAnswerPromptKey;
+
+    const winnerPlayerId = roomState?.winnerPlayerId ?? roomState?.WinnerPlayerId ?? '';
+    const didIWin = winnerPlayerId && myPlayerId
+        ? String(winnerPlayerId).toLowerCase() === String(myPlayerId).toLowerCase()
+        : Boolean(
+            (roomState?.winnerRole && myRole && roomState.winnerRole === myRole)
+            || (isMysteryDetective && allOpponentsSolved)
+        );
+    const winnerLabel = roomState?.winnerName
+        || roomState?.WinnerName
+        || getPlayerNameById(winnerPlayerId, roomState?.winnerRole)
+        || (didIWin ? currentUser : 'Opponent');
+
+    const revealedTargets = Array.isArray(roomState?.revealedOpponentTargets)
+        ? roomState.revealedOpponentTargets
+        : [];
+
     const serverMyTargetId = rawMyTarget?.id ?? rawMyTarget?.Id ?? null;
     const effectiveSelectedTargetId = hasSelectedTarget
         ? (serverMyTargetId ?? selectedTargetId)
@@ -1043,19 +1237,249 @@ function GuessWhoContent() {
         };
     });
 
-    const targetPlayerCount = roomState?.targetPlayerCount ?? roomState?.TargetPlayerCount ?? 2;
+    const targetPlayerCount =
+        roomState?.targetPlayerCount
+        ?? roomState?.TargetPlayerCount
+        ?? configuredSettings.playersCount
+        ?? 2;
     const isHost = Boolean(meSeat?.isHost ?? meSeat?.IsHost ?? myRole === 'creator');
     const canStartEarly = isHost && players.length >= 2 && players.length < targetPlayerCount;
 
     const scoreboardPlayers = players.length > 0
         ? players
         : [
-            { playerId: 'p1', name: roomState?.creatorName || 'Player 1', score: 0, openCardsCount: roomState?.creatorOpenCardsCount ?? 0, isCurrentTurn: currentTurnRole === 'creator' },
-            { playerId: 'p2', name: roomState?.joinerName || 'Player 2', score: 0, openCardsCount: roomState?.joinerOpenCardsCount ?? 0, isCurrentTurn: currentTurnRole === 'joiner' },
+            { playerId: 'p1', name: roomState?.creatorName || 'Player 1', score: 0, bonusPoints: 0, openCardsCount: roomState?.creatorOpenCardsCount ?? 0, isCurrentTurn: currentTurnRole === 'creator' },
+            { playerId: 'p2', name: roomState?.joinerName || 'Player 2', score: 0, bonusPoints: 0, openCardsCount: roomState?.joinerOpenCardsCount ?? 0, isCurrentTurn: currentTurnRole === 'joiner' },
         ];
 
     return (
         <div className="game-app">
+            {showAnswerTargetPopup && (
+                <div
+                    className="deck-peek-backdrop"
+                    role="dialog"
+                    aria-modal="true"
+                    aria-label="Answer the question"
+                    style={{
+                        position: 'fixed',
+                        inset: 0,
+                        backgroundColor: 'rgba(6, 12, 24, 0.72)',
+                        backdropFilter: 'blur(4px)',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        padding: '20px',
+                        zIndex: 1200,
+                    }}
+                >
+                    <div
+                        className="panel"
+                        style={{
+                            width: '100%',
+                            maxWidth: '480px',
+                            margin: 0,
+                            padding: '28px 26px',
+                            textAlign: 'center',
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: '18px',
+                        }}
+                    >
+                        <div>
+                            <h2 style={{ margin: '0 0 6px', fontSize: '1.5rem' }}>
+                                Answer the question
+                            </h2>
+                            <p style={{ margin: 0, opacity: 0.78, fontSize: '0.92rem' }}>
+                                {pendingAskerName
+                                    ? `${pendingAskerName} is waiting for your answer.`
+                                    : 'Your opponent is waiting for your answer.'}
+                            </p>
+                        </div>
+
+                        <div
+                            style={{
+                                display: 'flex',
+                                flexDirection: 'column',
+                                alignItems: 'center',
+                                gap: '12px',
+                                padding: '16px',
+                                borderRadius: '12px',
+                                backgroundColor: 'rgba(255, 255, 255, 0.04)',
+                                border: '1px solid rgba(255, 255, 255, 0.1)',
+                            }}
+                        >
+                            {mySecretCardImage ? (
+                                <img
+                                    src={mySecretCardImage}
+                                    alt={mySecretCardName}
+                                    style={{
+                                        width: '160px',
+                                        height: '185px',
+                                        objectFit: 'cover',
+                                        borderRadius: '10px',
+                                        display: 'block',
+                                        margin: '0 auto',
+                                        boxShadow: '0 10px 24px rgba(0, 0, 0, 0.45)',
+                                    }}
+                                />
+                            ) : (
+                                <div
+                                    style={{
+                                        width: '160px',
+                                        height: '185px',
+                                        borderRadius: '10px',
+                                        display: 'flex',
+                                        alignItems: 'center',
+                                        justifyContent: 'center',
+                                        margin: '0 auto',
+                                        backgroundColor: 'rgba(255, 255, 255, 0.06)',
+                                        fontWeight: 700,
+                                    }}
+                                >
+                                    TARGET
+                                </div>
+                            )}
+                            <div>
+                                <div
+                                    style={{
+                                        fontSize: '0.72rem',
+                                        letterSpacing: '0.08em',
+                                        textTransform: 'uppercase',
+                                        opacity: 0.65,
+                                        marginBottom: '2px',
+                                    }}
+                                >
+                                    Your Secret Target:
+                                </div>
+                                <strong style={{ fontSize: '1.15rem' }}>{mySecretCardName}</strong>
+                            </div>
+                        </div>
+
+                        <div
+                            style={{
+                                padding: '14px 16px',
+                                borderRadius: '10px',
+                                backgroundColor: 'rgba(15, 28, 48, 0.85)',
+                                border: '1px solid rgba(255, 255, 255, 0.08)',
+                            }}
+                        >
+                            <div
+                                style={{
+                                    fontSize: '0.72rem',
+                                    letterSpacing: '0.08em',
+                                    textTransform: 'uppercase',
+                                    opacity: 0.65,
+                                    marginBottom: '6px',
+                                }}
+                            >
+                                Question Received
+                            </div>
+                            <div style={{ fontSize: '1.2rem', fontWeight: 700 }}>
+                                &ldquo;{pendingQuestionText}&rdquo;
+                            </div>
+                        </div>
+
+                        <div
+                            style={{
+                                display: 'grid',
+                                gridTemplateColumns: '1fr 1fr',
+                                gap: '12px',
+                                marginTop: '4px',
+                            }}
+                        >
+                            <button
+                                type="button"
+                                disabled={isSubmitting}
+                                onClick={() => {
+                                    setDismissedPromptKey(activeAnswerPromptKey);
+                                    handleAnswerQuestion(true);
+                                }}
+                                style={{
+                                    padding: '12px 18px',
+                                    borderRadius: '8px',
+                                    border: 'none',
+                                    backgroundColor: '#1f8f55',
+                                    color: '#ffffff',
+                                    fontWeight: 700,
+                                    fontSize: '0.95rem',
+                                    cursor: 'pointer',
+                                }}
+                            >
+                                True
+                            </button>
+                            <button
+                                type="button"
+                                disabled={isSubmitting}
+                                onClick={() => {
+                                    setDismissedPromptKey(activeAnswerPromptKey);
+                                    handleAnswerQuestion(false);
+                                }}
+                                style={{
+                                    padding: '12px 18px',
+                                    borderRadius: '8px',
+                                    border: 'none',
+                                    backgroundColor: '#c93b3b',
+                                    color: '#ffffff',
+                                    fontWeight: 700,
+                                    fontSize: '0.95rem',
+                                    cursor: 'pointer',
+                                }}
+                            >
+                                False
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {bystanderQuestionPopup && (
+                <div
+                    key={bystanderQuestionPopup.id}
+                    className="answer-popup answer-popup--true"
+                    role="status"
+                    aria-live="polite"
+                >
+                    <div className="answer-popup__header">
+                        <span className="answer-popup__tag">LIVE TURN</span>
+                        <button
+                            type="button"
+                            className="answer-popup__close"
+                            onClick={() => setBystanderQuestionPopup(null)}
+                            aria-label="Close question notification pop-up"
+                        >
+                            ✕
+                        </button>
+                    </div>
+
+                    <div className="answer-popup__body">
+                        <span className="answer-popup__verdict">ASKED</span>
+                        <div className="answer-popup__details">
+                            <strong>
+                                {bystanderQuestionPopup.askerName} asked {bystanderQuestionPopup.targetName}:
+                            </strong>
+                            <p>&ldquo;{bystanderQuestionPopup.question}&rdquo;</p>
+                            <p style={{ marginTop: '4px', opacity: 0.78, fontSize: '0.84rem' }}>
+                                Waiting for answer — game will move on shortly.
+                            </p>
+                        </div>
+                    </div>
+
+                    <div className="answer-popup__footer">
+                        <button
+                            type="button"
+                            className="answer-popup__ack"
+                            onClick={() => setBystanderQuestionPopup(null)}
+                        >
+                            Got it
+                        </button>
+                    </div>
+
+                    <div className="answer-popup__progress-track" aria-hidden="true">
+                        <div className="answer-popup__progress-bar" />
+                    </div>
+                </div>
+            )}
+
             {correctGuessPopup && (
                 <div
                     key={correctGuessPopup.id}
@@ -1075,7 +1499,7 @@ function GuessWhoContent() {
                         </button>
                     </div>
                     <div className="answer-popup__body">
-                        <span className="answer-popup__verdict">+1 PT</span>
+                        <span className="answer-popup__verdict">+PT</span>
                         <div className="answer-popup__details">
                             <strong>{correctGuessPopup.title}</strong>
                             <p>{correctGuessPopup.subtitle}</p>
@@ -1230,6 +1654,7 @@ function GuessWhoContent() {
                             setShowStatistics(false);
                             setPlayerMatches([]);
                             setStatisticsError('');
+                            setIsConfiguringRoom(false);
                             setCurrentUser(null);
                         }}
                     >
@@ -1245,6 +1670,7 @@ function GuessWhoContent() {
                             const pid = String(player?.playerId ?? player?.PlayerId ?? idx);
                             const pname = player?.name ?? player?.Name ?? `Player ${idx + 1}`;
                             const pscore = player?.score ?? player?.Score ?? 0;
+                            const pbonus = Number(player?.bonusPoints ?? player?.BonusPoints ?? 0);
                             const popen = player?.openCardsCount ?? player?.OpenCardsCount ?? 0;
                             const isActiveSeat = Boolean(player?.isCurrentTurn ?? player?.IsCurrentTurn);
                             const isMeSeat = myPlayerId && pid.toLowerCase() === String(myPlayerId).toLowerCase();
@@ -1261,7 +1687,12 @@ function GuessWhoContent() {
                                         {isActiveSeat && <span className="vs-turn-indicator">Active Turn</span>}
                                     </div>
                                     <div className="vs-player-meta">
-                                        <span className="vs-player-score">Score: <strong>{pscore}</strong></span>
+                                        <span className="vs-player-score">
+                                            Score: <strong>{pscore}</strong>
+                                            {pbonus > 0 && (
+                                                <span className="bonus-points-badge">+{pbonus} Bonus</span>
+                                            )}
+                                        </span>
                                         <span className="vs-card-count">{popen} / {totalCardsCount} open</span>
                                     </div>
                                 </div>
@@ -1305,9 +1736,13 @@ function GuessWhoContent() {
                     </h2>
 
                     <p className="game-over-subtitle">
-                        {didIWin
-                            ? 'You guessed all opponents\' secret characters!'
-                            : `${winnerLabel} guessed all opponents' secret characters.`}
+                        {isMysteryDetective
+                            ? (didIWin
+                                ? 'You solved every opponent\'s secret target first!'
+                                : `${winnerLabel} solved every opponent's secret target first.`)
+                            : (didIWin
+                                ? 'You guessed all opponents\' secret characters!'
+                                : `${winnerLabel} guessed all opponents' secret characters.`)}
                     </p>
 
                     <div className="game-over-rematch" aria-live="polite">
@@ -1368,7 +1803,10 @@ function GuessWhoContent() {
                     <div className="game-over-stats-pill">
                         <div className="game-over-stats-pill__item">
                             <span className="game-over-stats-pill__label">Score</span>
-                            <strong className="game-over-stats-pill__value">{roomState?.myScore ?? meSeat?.score ?? 0}</strong>
+                            <strong className="game-over-stats-pill__value">
+                                {roomState?.myScore ?? meSeat?.score ?? 0}
+                                {currentMyBonus > 0 ? ` (+${currentMyBonus} bonus)` : ''}
+                            </strong>
                         </div>
                         <span className="game-over-stats-pill__divider" aria-hidden="true" />
                         <div className="game-over-stats-pill__item">
@@ -1400,8 +1838,20 @@ function GuessWhoContent() {
                         </button>
                     </div>
                 </section>
+            ) : isConfiguringRoom && !activeRoomSession ? (
+                <RoomSetup
+                    hostName={currentUser}
+                    initialPlayersCount={configuredSettings.playersCount}
+                    initialGameMode={configuredSettings.gameMode}
+                    onConfirmSetup={handleConfirmRoomSetup}
+                    onBack={() => {
+                        setIsConfiguringRoom(false);
+                        setGameError('');
+                    }}
+                    isSubmitting={isSubmitting}
+                />
             ) : !activeRoomSession ? (
-                <RoomLobby playerName={currentUser} onRoomReady={enterRoom} />
+                <RoomLobby playerName={currentUser} onRoomReady={enterRoom} disabled={isSubmitting} />
             ) : !roomStatus || roomStatus === 'WaitingForPlayer' ? (
                 <section className="panel room-waiting">
                     <h2>
@@ -1601,9 +2051,9 @@ function GuessWhoContent() {
                         />
                     )}
 
-                    {(isMyTurn && !roomState?.pendingQuestion) || isMyPendingAnswer ? (
+                    {(isMyTurn && !pendingQuestionText) || isMyPendingAnswer ? (
                         <div className="panel-container">
-                            {isMyTurn && !roomState?.pendingQuestion && opponents.length > 1 && (
+                            {isMyTurn && !pendingQuestionText && opponents.length > 1 && !isMysteryDetective && (
                                 <div className="question-target-bar">
                                     <label htmlFor="question-target-select">Ask question to:</label>
                                     <select
@@ -1621,16 +2071,33 @@ function GuessWhoContent() {
                             )}
 
                             <QuestionPanel
+                                gameMode={gameMode}
                                 questionInput={questionInput}
-                                pendingQuestion={roomState?.pendingQuestion}
-                                isMyTurnToAsk={isMyTurn && !roomState?.pendingQuestion}
+                                pendingQuestion={pendingQuestionText}
+                                pendingQuestionAskedByPlayerId={pendingAskerId}
+                                pendingQuestionAskedByRole={roomState?.pendingQuestionAskedByRole}
+                                pendingQuestionTargetPlayerId={pendingTargetId}
+                                pendingQuestionTargetPlayerIds={effectivePendingTargetIds}
+                                pendingQuestionAnsweredPlayerIds={Array.from(pendingAnsweredIds)}
+                                pendingQuestionAnswers={pendingAnswers}
+                                players={players}
+                                myPlayerId={myPlayerId}
+                                myRole={myRole}
+                                guessedTargetPlayerIds={Array.from(myGuessedIds)}
+                                isMyTurn={isMyTurn}
+                                isMyTurnToAsk={isMyTurn && !pendingQuestionText}
                                 isMyTurnToAnswer={isMyPendingAnswer}
-                                targetOpponentName={opponents.length > 1 ? selectedQuestionTargetName : ''}
+                                targetOpponentName={
+                                    isMysteryDetective
+                                        ? ''
+                                        : (opponents.length > 1 ? selectedQuestionTargetName : '')
+                                }
                                 askerName={pendingAskerName}
                                 onQuestionChange={setQuestionInput}
                                 onSendQuestion={handleSendQuestion}
                                 onAnswerQuestion={handleAnswerQuestion}
-                                myTargetCard={roomState?.myTargetCard}
+                                myTargetCard={rawMyTarget}
+                                disabled={isSubmitting}
                             />
                         </div>
                     ) : (
@@ -1640,16 +2107,25 @@ function GuessWhoContent() {
                                 <h2>{isMyTurn ? 'Waiting for Answer' : `${activeTurnName}'s Turn`}</h2>
                             </div>
                             <p>
-                                {roomState?.pendingQuestion && iAskedPending
-                                    ? `Waiting for ${pendingTargetName || 'opponent'} to answer: "${roomState.pendingQuestion}"`
-                                    : roomState?.pendingQuestion
-                                        ? `${pendingTargetName || 'Opponent'} is answering "${roomState.pendingQuestion}".`
-                                        : `${activeTurnName} can ask a question or make a guess now.`}
+                                {pendingQuestionText && iAskedPending
+                                    ? `Waiting for ${pendingTargetName || 'opponent'} to answer: "${pendingQuestionText}"`
+                                    : pendingQuestionText && alreadyAnsweredPending
+                                        ? `Your answer is recorded. Waiting for other players on "${pendingQuestionText}".`
+                                        : pendingQuestionText && isBystanderInMultiPlayerClassic
+                                            ? `${pendingAskerName} asked ${pendingTargetName || 'an opponent'}: "${pendingQuestionText}". Waiting for answer — game will move on shortly.`
+                                            : pendingQuestionText
+                                                ? `${pendingTargetName || 'Opponent'} is answering "${pendingQuestionText}".`
+                                                : `${activeTurnName} can ask a question or make a guess now.`}
                             </p>
                         </section>
                     )}
 
-                    <QnaHistory qnaHistory={myFilteredHistory} />
+                    <QnaHistory
+                        qnaHistory={myFilteredHistory}
+                        players={players}
+                        myPlayerId={myPlayerId}
+                        gameMode={gameMode}
+                    />
                     <CardGrid
                         cards={safeCards}
                         eliminatedCards={safeCards.filter(c => c.isFlipped).map(c => c.id)}

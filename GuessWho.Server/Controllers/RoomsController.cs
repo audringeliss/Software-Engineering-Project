@@ -410,19 +410,39 @@ public class RoomsController : ControllerBase
                     .Where(p => !string.Equals(p.PlayerId, actor.PlayerId, StringComparison.OrdinalIgnoreCase))
                     .ToList();
 
-                var targetPlayer = !string.IsNullOrWhiteSpace(request.TargetPlayerId)
-                    ? opponents.FirstOrDefault(p => string.Equals(p.PlayerId, request.TargetPlayerId, StringComparison.OrdinalIgnoreCase))
-                    : opponents.FirstOrDefault();
+                List<RoomPlayerSeat> targetPlayers;
+                if (room.IsMysteryDetective)
+                {
+                    var unguessedOpponents = opponents
+                        .Where(p => !actor.GuessedTargetPlayerIds.Contains(p.PlayerId))
+                        .ToList();
+                    targetPlayers = unguessedOpponents.Count > 0 ? unguessedOpponents : opponents;
+                }
+                else
+                {
+                    var singleTarget = !string.IsNullOrWhiteSpace(request.TargetPlayerId)
+                        ? opponents.FirstOrDefault(p => string.Equals(p.PlayerId, request.TargetPlayerId, StringComparison.OrdinalIgnoreCase))
+                        : opponents.FirstOrDefault();
 
-                if (targetPlayer is null)
+                    if (singleTarget is null)
+                    {
+                        return null;
+                    }
+
+                    targetPlayers = new List<RoomPlayerSeat> { singleTarget };
+                }
+
+                if (targetPlayers.Count == 0)
                 {
                     return null;
                 }
 
+                room.ClearPendingQuestion();
                 room.PendingQuestion = text;
                 room.PendingQuestionAskedByRole = actor.Role;
                 room.PendingQuestionAskedByPlayerId = actor.PlayerId;
-                room.PendingQuestionTargetPlayerId = targetPlayer.PlayerId;
+                room.PendingQuestionTargetPlayerIds.AddRange(targetPlayers.Select(p => p.PlayerId));
+                room.PendingQuestionTargetPlayerId = targetPlayers.Count == 1 ? targetPlayers[0].PlayerId : null;
                 room.TurnDeadlineAt = now.AddSeconds(GameRoom.TurnDurationSeconds);
                 room.LastWrongGuessId = null;
                 room.LastWrongGuessByRole = null;
@@ -451,20 +471,25 @@ public class RoomsController : ControllerBase
                 var now = DateTime.UtcNow;
                 var responder = room.GetPlayerById(request.PlayerId) ?? room.GetPlayerByRole(role);
                 var askerId = room.PendingQuestionAskedByPlayerId ?? room.GetPlayerByRole(room.PendingQuestionAskedByRole)?.PlayerId;
-                var expectedResponderId = room.PendingQuestionTargetPlayerId
-                    ?? room.GetOrderedPlayers().FirstOrDefault(p => !string.Equals(p.PlayerId, askerId, StringComparison.OrdinalIgnoreCase))?.PlayerId;
+                var expectedTargets = room.GetEffectivePendingTargets();
 
                 if (responder is null ||
                     room.Status != "Playing" ||
                     string.IsNullOrWhiteSpace(room.PendingQuestion) ||
                     string.Equals(responder.PlayerId, askerId, StringComparison.OrdinalIgnoreCase) ||
-                    (!string.IsNullOrWhiteSpace(expectedResponderId) &&
-                     !string.Equals(responder.PlayerId, expectedResponderId, StringComparison.OrdinalIgnoreCase)) ||
+                    !expectedTargets.Contains(responder.PlayerId, StringComparer.OrdinalIgnoreCase) ||
+                    room.PendingQuestionAnsweredPlayerIds.Contains(responder.PlayerId, StringComparer.OrdinalIgnoreCase) ||
                     room.TurnDeadlineAt is not DateTime deadline ||
                     deadline <= now)
                 {
                     return null;
                 }
+
+                room.PendingQuestionAnsweredPlayerIds.Add(responder.PlayerId);
+                room.PendingQuestionAnswers.Add(new RoomPollAnswerResponse(
+                    PlayerId: responder.PlayerId,
+                    PlayerName: responder.Name,
+                    IsTrue: request.IsTrue));
 
                 room.QuestionHistory.Add(new RoomQuestionHistoryResponse(
                     Question: room.PendingQuestion,
@@ -474,13 +499,16 @@ public class RoomsController : ControllerBase
                     TargetPlayerId: responder.PlayerId,
                     TargetPlayerName: responder.Name));
 
-                var nextTurnId = room.GetNextTurnPlayerId(askerId ?? room.CurrentTurnPlayerId);
-                room.PendingQuestion = null;
-                room.PendingQuestionAskedByRole = null;
-                room.PendingQuestionAskedByPlayerId = null;
-                room.PendingQuestionTargetPlayerId = null;
-                room.SetCurrentTurnPlayer(nextTurnId);
-                room.TurnDeadlineAt = now.AddSeconds(GameRoom.TurnDurationSeconds);
+                bool allAnswered = expectedTargets.All(targetId =>
+                    room.PendingQuestionAnsweredPlayerIds.Contains(targetId, StringComparer.OrdinalIgnoreCase));
+
+                if (allAnswered)
+                {
+                    var nextTurnId = room.GetNextTurnPlayerId(askerId ?? room.CurrentTurnPlayerId);
+                    room.ClearPendingQuestion();
+                    room.SetCurrentTurnPlayer(nextTurnId);
+                    room.TurnDeadlineAt = now.AddSeconds(GameRoom.TurnDurationSeconds);
+                }
 
                 return BuildRoomStateResponse(room, role, request.PlayerId);
             },
@@ -545,6 +573,20 @@ public class RoomsController : ControllerBase
                 {
                     guesser.Score += 1;
                     guesser.GuessedTargetPlayerIds.Add(targetOpponent.PlayerId);
+
+                    if (room.IsMysteryDetective)
+                    {
+                        var questionsAskedByGuesser = room.QuestionHistory.Count(q =>
+                            string.Equals(q.AskedByPlayerId, guesser.PlayerId, StringComparison.OrdinalIgnoreCase) ||
+                            string.Equals(q.AskedByRole, guesser.Role, StringComparison.OrdinalIgnoreCase));
+
+                        if (questionsAskedByGuesser <= GameRoom.MysteryDetectiveBonusQuestionThreshold)
+                        {
+                            guesser.Score += GameRoom.MysteryDetectiveBonusPoints;
+                            room.AddBonusPoints(guesser.PlayerId, GameRoom.MysteryDetectiveBonusPoints);
+                        }
+                    }
+
                     room.LastWrongGuessId = null;
                     room.LastWrongGuessByRole = null;
                     room.LastWrongGuessByPlayerId = null;
@@ -553,12 +595,18 @@ public class RoomsController : ControllerBase
                     room.LastWrongGuessCardName = null;
                     room.LastWrongGuessCardImageUrl = null;
 
-                    var guessedAllOpponents = opponents.All(opp => guesser.GuessedTargetPlayerIds.Contains(opp.PlayerId));
-                    if (guessedAllOpponents)
+                    bool shouldEndGame = room.IsMysteryDetective
+                        ? room.AllPlayersGuessedAllOpponents()
+                        : opponents.All(opp => guesser.GuessedTargetPlayerIds.Contains(opp.PlayerId));
+
+                    if (shouldEndGame)
                     {
+                        var winner = room.IsMysteryDetective
+                            ? (room.DetermineMysteryDetectiveWinner() ?? guesser)
+                            : guesser;
                         room.Status = "GameOver";
-                        room.WinnerRole = guesser.Role;
-                        room.WinnerPlayerId = guesser.PlayerId;
+                        room.WinnerRole = winner.Role;
+                        room.WinnerPlayerId = winner.PlayerId;
                         room.TurnDeadlineAt = null;
                     }
                     else
@@ -749,6 +797,7 @@ public class RoomsController : ControllerBase
             p.SeatIndex,
             p.IsHost,
             p.Score,
+            BonusPoints = room.GetBonusPoints(p.PlayerId),
             HasSelectedTarget = !string.IsNullOrWhiteSpace(p.TargetCardId),
             OpenCardsCount = Math.Max(0, room.Board.Count - p.FlippedCardIds.Count),
             GuessedTargetPlayerIds = p.GuessedTargetPlayerIds.ToList(),
@@ -788,6 +837,9 @@ public class RoomsController : ControllerBase
             room.PendingQuestionAskedByRole,
             room.PendingQuestionAskedByPlayerId,
             room.PendingQuestionTargetPlayerId,
+            PendingQuestionTargetPlayerIds = room.PendingQuestionTargetPlayerIds.ToList(),
+            PendingQuestionAnsweredPlayerIds = room.PendingQuestionAnsweredPlayerIds.ToList(),
+            PendingQuestionAnswers = room.PendingQuestionAnswers.ToList(),
             room.WinnerRole,
             room.WinnerPlayerId,
             WinnerName = winnerName,
@@ -796,6 +848,7 @@ public class RoomsController : ControllerBase
             Role = effectiveRole,
             PlayerId = viewer?.PlayerId ?? viewerPlayerId,
             MyScore = viewer?.Score ?? 0,
+            MyBonusPoints = room.GetBonusPoints(viewer?.PlayerId),
             HasSelectedTarget = !string.IsNullOrWhiteSpace(myTargetId),
             BothTargetsSelected = allPlayersSelected,
             MyTargetCard = myTargetCard,
