@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using GuessWho.Server.Database;
 using Microsoft.Data.Sqlite;
 using GuessWho.Server.Hubs;
+using Microsoft.AspNetCore.Authentication.Cookies;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -10,11 +11,28 @@ builder.Services.AddSignalR();
 
 builder.Services.AddControllers();
 builder.Services.AddOpenApi();
+builder.Services
+    .AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
+    .AddCookie(options =>
+    {
+        options.Events.OnRedirectToLogin = context =>
+        {
+            context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+            return Task.CompletedTask;
+        };
+        options.Events.OnRedirectToAccessDenied = context =>
+        {
+            context.Response.StatusCode = StatusCodes.Status403Forbidden;
+            return Task.CompletedTask;
+        };
+    });
+builder.Services.AddAuthorization();
 
 builder.Services.AddExceptionHandler<GameExceptionHandler>();
 builder.Services.AddProblemDetails();
 
 builder.Services.AddScoped<CardDataLoader>();
+builder.Services.AddScoped<IPlayerStatsService, PlayerStatsService>();
 builder.Services.AddSingleton<GameState>();
 builder.Services.AddSingleton<GameRoomStore>();
 builder.Services.AddSingleton<RoomActionExecutor<GameRoom>>();
@@ -95,6 +113,7 @@ if (app.Environment.IsDevelopment())
 
 app.UseHttpsRedirection();
 app.UseCors("AllowReactApp");
+app.UseAuthentication();
 app.UseAuthorization();
 app.MapControllers();
 

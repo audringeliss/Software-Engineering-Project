@@ -4,6 +4,9 @@ using Microsoft.EntityFrameworkCore;
 using GuessWho.Server.Database;
 using GuessWho.Server.Models;
 using System.ComponentModel.DataAnnotations;
+using System.Security.Claims;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.Cookies;
 
 namespace GuessWho.Server.Controllers;
 
@@ -49,9 +52,9 @@ public class AuthController : ControllerBase
     }
 
     [HttpPost("login")]
-    public async Task<IActionResult> Login([FromBody] LoginDto dto)
+    public async Task<IActionResult> Login([FromBody] LoginDto dto, CancellationToken cancellationToken)
     {
-        var user = await _context.Users.FirstOrDefaultAsync(u => u.Email == dto.Email);
+        var user = await _context.Users.FirstOrDefaultAsync(u => u.Email == dto.Email, cancellationToken);
         if (user == null)
         {
             return Unauthorized(new { message = "Invalid email or password." });
@@ -63,6 +66,15 @@ public class AuthController : ControllerBase
         {
             return Unauthorized(new { message = "Invalid email or password." });
         }
+
+        var claims = new[]
+        {
+            new Claim(ClaimTypes.NameIdentifier, user.Id.ToString()),
+            new Claim(ClaimTypes.Name, user.Username)
+        };
+        await HttpContext.SignInAsync(
+            CookieAuthenticationDefaults.AuthenticationScheme,
+            new ClaimsPrincipal(new ClaimsIdentity(claims, CookieAuthenticationDefaults.AuthenticationScheme)));
 
         return Ok(new { message = "Login successful!", username = user.Username });
     }

@@ -29,7 +29,11 @@ public sealed class GameRoomStore
     private object GetRoomLock(string code) =>
         _roomLocks.GetOrAdd(code, _ => new object());
 
-    public GameRoom Create(string creatorName, int maxPlayers = GameRoom.MinPlayers, string gameMode = "EveryoneVsEveryone")
+    public GameRoom Create(
+        string creatorName,
+        int maxPlayers = GameRoom.MinPlayers,
+        string gameMode = "EveryoneVsEveryone",
+        int? userId = null)
     {
         var desiredSize = Math.Clamp(maxPlayers, GameRoom.MinPlayers, GameRoom.MaxPlayers);
 
@@ -50,6 +54,7 @@ public sealed class GameRoomStore
             room.Players.Add(new RoomPlayerSeat
             {
                 PlayerId = creatorId,
+                UserId = userId,
                 Name = creatorName.Trim(),
                 Role = "creator",
                 SeatIndex = 0,
@@ -219,7 +224,7 @@ public sealed class GameRoomStore
         return expired;
     }
 
-    public string? Join(GameRoom room, string playerName)
+    public string? Join(GameRoom room, string playerName, int? userId = null)
     {
         var roomLock = GetRoomLock(room.Code);
         lock (roomLock)
@@ -241,6 +246,7 @@ public sealed class GameRoomStore
             room.Players.Add(new RoomPlayerSeat
             {
                 PlayerId = playerId,
+                UserId = userId,
                 Name = playerName.Trim(),
                 Role = nextSeatIndex == 1 ? "joiner" : $"player{nextSeatIndex + 1}",
                 SeatIndex = nextSeatIndex,
@@ -348,6 +354,7 @@ public sealed class GameRoomStore
             session.TargetPlayerCount = room.TargetPlayerCount;
             session.Status = room.Status;
             session.RoundNumber = room.RoundNumber;
+            session.QuestionsAskedCount = room.QuestionsAskedCount;
             session.RematchCreatorAccepted = room.RematchCreatorAccepted;
             session.RematchJoinerAccepted = room.RematchJoinerAccepted;
             session.RematchAcceptedPlayerIdsJson = JsonSerializer.Serialize(room.RematchAcceptedPlayerIds);
@@ -410,6 +417,35 @@ public sealed class GameRoomStore
             foreach (var extraHistory in historyEntities.Skip(room.QuestionHistory.Count))
             {
                 db.QuestionHistories.Remove(extraHistory);
+            }
+
+            if (string.Equals(room.Status, "GameOver", StringComparison.OrdinalIgnoreCase))
+            {
+                var existingResultUserIds = db.PlayerGameResults
+                    .Where(result => result.RoomCode == room.Code && result.RoundNumber == room.RoundNumber)
+                    .Select(result => result.UserId)
+                    .ToHashSet();
+                var winner = room.GetPlayerById(room.WinnerPlayerId) ?? room.GetPlayerByRole(room.WinnerRole)
+                    ?? throw new InvalidOperationException("A completed game must have a winner.");
+                foreach (var playerGroup in orderedPlayers
+                    .Where(player => player.UserId.HasValue)
+                    .GroupBy(player => player.UserId!.Value))
+                {
+                    if (existingResultUserIds.Contains(playerGroup.Key))
+                    {
+                        continue;
+                    }
+
+                    db.PlayerGameResults.Add(new PlayerGameResultEntity
+                    {
+                        UserId = playerGroup.Key,
+                        RoomCode = room.Code,
+                        RoundNumber = room.RoundNumber,
+                        IsWin = playerGroup.Any(player => player.PlayerId == winner.PlayerId),
+                        Category = room.Category,
+                        QuestionCount = room.QuestionsAskedCount
+                    });
+                }
             }
 
             db.SaveChanges();
@@ -482,6 +518,7 @@ public sealed class GameRoomStore
                 LastActivityAt = session.LastActivityAt,
                 Status = session.Status,
                 RoundNumber = session.RoundNumber,
+                QuestionsAskedCount = session.QuestionsAskedCount,
                 RematchCreatorAccepted = session.RematchCreatorAccepted,
                 RematchJoinerAccepted = session.RematchJoinerAccepted,
                 Category = session.Category,
@@ -547,6 +584,7 @@ public sealed class GameRoomStore
                 var seat = new RoomPlayerSeat
                 {
                     PlayerId = p.PlayerId,
+                    UserId = p.UserId,
                     Name = p.Name,
                     Role = string.IsNullOrWhiteSpace(p.Role) ? (i == 0 ? "creator" : i == 1 ? "joiner" : $"player{i + 1}") : p.Role,
                     SeatIndex = i,
@@ -707,6 +745,7 @@ public sealed class GameRoomStore
         }
 
         player.Role = seat.Role;
+        player.UserId = seat.UserId;
         player.Name = seat.Name;
         player.SeatIndex = seat.SeatIndex;
         player.IsHost = seat.IsHost;

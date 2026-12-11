@@ -93,3 +93,18 @@ Accept: application/json
 ### Nonexistent room returns 404
 GET {{HostAddress}}/api/rooms/NOTFOUND/state?playerId=unknown
 Accept: application/json
+
+### Log in to receive the authentication cookie
+@email = player@example.com
+@password = replace-with-account-password
+POST {{HostAddress}}/api/auth/login
+Content-Type: application/json
+
+{
+  "email": "{{email}}",
+  "password": "{{password}}"
+}
+
+### Get statistics for the authenticated player
+GET {{HostAddress}}/api/player-stats/me
+Accept: application/json

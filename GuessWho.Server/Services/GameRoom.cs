@@ -5,6 +5,7 @@ namespace GuessWho.Server.Services;
 public sealed class RoomPlayerSeat
 {
     public string PlayerId { get; init; } = string.Empty;
+    public int? UserId { get; set; }
     public string Name { get; set; } = string.Empty;
     public string Role { get; set; } = string.Empty;
     public int SeatIndex { get; set; }
@@ -47,6 +48,7 @@ public sealed class GameRoom
 
     public string Status { get; set; } = "WaitingForPlayer";
     public int RoundNumber { get; set; } = 1;
+    public int QuestionsAskedCount { get; set; }
     public string? Category { get; set; }
     public int? LayoutSeed { get; set; }
     public int? BoardSize { get; set; }
@@ -450,6 +452,7 @@ public sealed class GameRoom
         LastWrongGuessCardName = null;
         LastWrongGuessCardImageUrl = null;
         QuestionHistory.Clear();
+        QuestionsAskedCount = 0;
         WinnerRole = null;
         WinnerPlayerId = null;
         RematchCreatorAccepted = false;

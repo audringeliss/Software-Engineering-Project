@@ -12,6 +12,7 @@ public class AppDbContext : DbContext
     public DbSet<RoomPlayerEntity> RoomPlayers => Set<RoomPlayerEntity>();
     public DbSet<GameSessionEntity> GameSessions => Set<GameSessionEntity>();
     public DbSet<QuestionHistoryEntity> QuestionHistories => Set<QuestionHistoryEntity>();
+    public DbSet<PlayerGameResultEntity> PlayerGameResults => Set<PlayerGameResultEntity>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -36,6 +37,10 @@ public class AppDbContext : DbContext
             entity.HasIndex(player => new { player.RoomCode, player.Role });
             entity.Property(player => player.FlippedCardIdsJson).IsRequired().HasDefaultValue("[]");
             entity.Property(player => player.GuessedTargetPlayerIdsJson).IsRequired().HasDefaultValue("[]");
+            entity.HasOne<User>()
+                .WithMany()
+                .HasForeignKey(player => player.UserId)
+                .OnDelete(DeleteBehavior.SetNull);
         });
 
         modelBuilder.Entity<GameSessionEntity>(entity =>
@@ -64,6 +69,19 @@ public class AppDbContext : DbContext
             entity.Property(history => history.AskedByPlayerId).HasMaxLength(64);
             entity.Property(history => history.TargetPlayerId).HasMaxLength(64);
             entity.Property(history => history.TargetPlayerName).HasMaxLength(64);
+        });
+
+        modelBuilder.Entity<PlayerGameResultEntity>(entity =>
+        {
+            entity.HasKey(result => result.Id);
+            entity.HasIndex(result => result.UserId);
+            entity.HasIndex(result => new { result.RoomCode, result.RoundNumber, result.UserId }).IsUnique();
+            entity.Property(result => result.RoomCode).HasMaxLength(6);
+            entity.Property(result => result.Category).HasMaxLength(64);
+            entity.HasOne<User>()
+                .WithMany()
+                .HasForeignKey(result => result.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
         });
 
         base.OnModelCreating(modelBuilder);
