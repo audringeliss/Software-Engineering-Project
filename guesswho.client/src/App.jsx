@@ -356,25 +356,38 @@ function GuessWhoContent() {
     const closeStatistics = useCallback(() => setShowStatistics(false), []);
 
     useEffect(() => {
-        const availableIds = opponents.map(o => String(o?.playerId ?? o?.PlayerId ?? ''));
+        const availableIds = opponents
+            .map(o => String(o?.playerId ?? o?.PlayerId ?? ''))
+            .filter(Boolean);
         if (availableIds.length === 0) return;
 
-        if (!selectedQuestionTargetId || !availableIds.includes(selectedQuestionTargetId)) {
+        const hasQuestionTarget = availableIds.some(
+            id => id.toLowerCase() === String(selectedQuestionTargetId).toLowerCase()
+        );
+        if (!selectedQuestionTargetId || !hasQuestionTarget) {
             setSelectedQuestionTargetId(availableIds[0]);
         }
 
-        const alreadyGuessed = new Set((meSeat?.guessedTargetPlayerIds ?? meSeat?.GuessedTargetPlayerIds ?? []).map(String));
-        const unguessed = opponents.find(o => !alreadyGuessed.has(String(o?.playerId ?? o?.PlayerId ?? '')));
+        const alreadyGuessed = new Set(
+            (meSeat?.guessedTargetPlayerIds ?? meSeat?.GuessedTargetPlayerIds ?? []).map(id => String(id).toLowerCase())
+        );
+        const unguessed = opponents.find(o => !alreadyGuessed.has(String(o?.playerId ?? o?.PlayerId ?? '').toLowerCase()));
         const nextGuessId = String(unguessed?.playerId ?? unguessed?.PlayerId ?? availableIds[0]);
+        const hasGuessTarget = availableIds.some(
+            id => id.toLowerCase() === String(selectedGuessTargetId).toLowerCase()
+        );
         if (
             !selectedGuessTargetId ||
-            !availableIds.includes(selectedGuessTargetId) ||
-            alreadyGuessed.has(selectedGuessTargetId)
+            !hasGuessTarget ||
+            alreadyGuessed.has(String(selectedGuessTargetId).toLowerCase())
         ) {
             setSelectedGuessTargetId(nextGuessId);
         }
 
-        if (!peekTargetPlayerId || !availableIds.includes(peekTargetPlayerId)) {
+        const hasPeekTarget = availableIds.some(
+            id => id.toLowerCase() === String(peekTargetPlayerId).toLowerCase()
+        );
+        if (!peekTargetPlayerId || !hasPeekTarget) {
             setPeekTargetPlayerId(availableIds[0]);
         }
     }, [players, meSeat, opponents, myPlayerId, selectedQuestionTargetId, selectedGuessTargetId, peekTargetPlayerId]);
@@ -387,8 +400,12 @@ function GuessWhoContent() {
         const refreshRoom = async () => {
             const requestedVersion = roomStateVersion.current;
             try {
+                const params = new URLSearchParams({ playerId: activeRoomSession.playerId });
+                if (peekTargetPlayerId) {
+                    params.set('peekPlayerId', peekTargetPlayerId);
+                }
                 const res = await fetch(
-                    `/api/rooms/${encodeURIComponent(activeRoomSession.roomCode)}/state?playerId=${encodeURIComponent(activeRoomSession.playerId)}`
+                    `/api/rooms/${encodeURIComponent(activeRoomSession.roomCode)}/state?${params.toString()}`
                 );
                 if (res.status === 401 || res.status === 404) {
                     isActive = false;
@@ -418,7 +435,7 @@ function GuessWhoContent() {
             isActive = false;
             window.clearTimeout(timeoutId);
         };
-    }, [activeRoomSession]);
+    }, [activeRoomSession, peekTargetPlayerId]);
 
     const getPlayerNameById = useCallback((pid, fallbackRole = '') => {
         if (pid) {
@@ -1200,21 +1217,64 @@ function GuessWhoContent() {
     const activePeekOpponent = opponents.find(
         o => String(o?.playerId ?? o?.PlayerId ?? '').toLowerCase() === String(peekTargetPlayerId).toLowerCase()
     ) || opponents[0];
+    const peekOpponentId = String(activePeekOpponent?.playerId ?? activePeekOpponent?.PlayerId ?? '');
+    const peekOpponentIdLower = peekOpponentId.toLowerCase();
     const peekOpponentName = activePeekOpponent?.name || activePeekOpponent?.Name || 'Opponent';
-    const peekOpponentOpenCount = activePeekOpponent?.openCardsCount ?? activePeekOpponent?.OpenCardsCount ?? totalCardsCount;
+    const rawOpponentOpenCount = activePeekOpponent?.openCardsCount ?? activePeekOpponent?.OpenCardsCount;
+    const peekOpponentOpenCount = typeof rawOpponentOpenCount === 'number'
+        ? rawOpponentOpenCount
+        : totalCardsCount;
 
     const rawOpponentFlipIds = roomState?.opponentFlippedCardIds ?? roomState?.OpponentFlippedCardIds;
-    const hasOpponentFlipIds = Array.isArray(rawOpponentFlipIds);
-    const opponentFlippedSet = new Set((rawOpponentFlipIds || []).map(String));
+    const flipIdsByPlayer =
+        roomState?.opponentFlippedCardIdsByPlayerId
+        ?? roomState?.OpponentFlippedCardIdsByPlayerId
+        ?? roomState?.playerFlippedCardIds
+        ?? roomState?.PlayerFlippedCardIds
+        ?? null;
 
+    const matchedMapFlipIds = flipIdsByPlayer && typeof flipIdsByPlayer === 'object'
+        ? (
+            flipIdsByPlayer[peekOpponentId]
+            ?? flipIdsByPlayer[peekOpponentIdLower]
+            ?? Object.entries(flipIdsByPlayer).find(
+                ([k]) => String(k).toLowerCase() === peekOpponentIdLower
+            )?.[1]
+        )
+        : null;
+
+    const seatFlipIds =
+        activePeekOpponent?.flippedCardIds
+        ?? activePeekOpponent?.FlippedCardIds
+        ?? activePeekOpponent?.eliminatedCardIds
+        ?? activePeekOpponent?.EliminatedCardIds
+        ?? null;
+
+    const isPrimaryOpponent =
+        opponents.length > 0 &&
+        peekOpponentIdLower === String(opponents[0]?.playerId ?? opponents[0]?.PlayerId ?? '').toLowerCase();
+
+    const hasExplicitFlipIds = Array.isArray(seatFlipIds)
+        || Array.isArray(matchedMapFlipIds)
+        || (isPrimaryOpponent && Array.isArray(rawOpponentFlipIds));
+
+    const resolvedPeekFlipIds = Array.isArray(seatFlipIds)
+        ? seatFlipIds
+        : Array.isArray(matchedMapFlipIds)
+            ? matchedMapFlipIds
+            : (isPrimaryOpponent && Array.isArray(rawOpponentFlipIds) ? rawOpponentFlipIds : []);
+
+    const opponentFlippedSet = new Set(resolvedPeekFlipIds.map(String));
+    const peekEliminatedCount = typeof rawOpponentOpenCount === 'number'
+        ? Math.max(0, totalCardsCount - peekOpponentOpenCount)
+        : (hasExplicitFlipIds ? resolvedPeekFlipIds.length : 0);
+
+    // Never mark arbitrary cards as flipped when per-player card IDs are absent; only flip known card IDs.
     const peekCards = safeCards.map(c => ({
         ...c,
-        isFlipped: hasOpponentFlipIds ? opponentFlippedSet.has(String(c.id)) : false,
+        isFlipped: hasExplicitFlipIds ? opponentFlippedSet.has(String(c.id)) : false,
     }));
     const peekEliminatedIds = peekCards.filter(c => c.isFlipped).map(c => c.id);
-    const peekEliminatedCount = hasOpponentFlipIds
-        ? peekEliminatedIds.length
-        : Math.max(0, totalCardsCount - peekOpponentOpenCount);
 
     const rawHistory = Array.isArray(roomState?.questionHistory) ? roomState.questionHistory : [];
     const visibleHistory = rawHistory.filter(isQuestionVisibleInHistory);
@@ -2130,6 +2190,9 @@ function GuessWhoContent() {
                                         <h2>{peekOpponentName}&apos;s Deck</h2>
                                         <p>
                                             <strong>{peekOpponentOpenCount}</strong> open &bull; <strong>{peekEliminatedCount}</strong> eliminated ({totalCardsCount} shuffled cards)
+                                            {!hasExplicitFlipIds && peekEliminatedCount > 0 && (
+                                                <> &bull; Exact card IDs not provided by server</>
+                                            )}
                                         </p>
                                     </div>
                                     <button
@@ -2144,11 +2207,13 @@ function GuessWhoContent() {
 
                                 <div className="deck-peek-modal__body">
                                     <CardGrid
+                                        key={`peek-${peekOpponentId || peekOpponentName}`}
                                         cards={peekCards}
                                         eliminatedCards={peekEliminatedIds}
                                         canToggleCards={false}
                                         selectedCategory={selectedCategory}
                                         showColumnSwitcher={false}
+                                        openCardsCount={peekOpponentOpenCount}
                                     />
                                 </div>
                             </div>
