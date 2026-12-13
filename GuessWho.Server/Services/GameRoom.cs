@@ -11,7 +11,7 @@ public sealed class RoomPlayerSeat
     public int SeatIndex { get; set; }
     public bool IsHost { get; set; }
     public string? TargetCardId { get; set; }
-    public int Score { get; set; }
+    public double Score { get; set; }
     public HashSet<string> FlippedCardIds { get; } = new(StringComparer.OrdinalIgnoreCase);
     public HashSet<string> GuessedTargetPlayerIds { get; } = new(StringComparer.OrdinalIgnoreCase);
 }
@@ -24,6 +24,7 @@ public sealed class GameRoom
     public const int TeamModePlayerCount = 4;
     public const int MysteryDetectiveBonusQuestionThreshold = 4;
     public const int MysteryDetectiveBonusPoints = 1;
+    public const double MysteryDetectiveWrongGuessPenalty = 0.5;
 
     public string Code { get; init; } = string.Empty;
     public DateTime CreatedAt { get; init; } = DateTime.UtcNow;
@@ -99,7 +100,7 @@ public sealed class GameRoom
             .ToList();
     }
 
-    public int GetTeamScore(string? teamKey)
+    public double GetTeamScore(string? teamKey)
     {
         if (string.IsNullOrWhiteSpace(teamKey))
         {
@@ -280,6 +281,13 @@ public sealed class GameRoom
         return Array.Empty<string>();
     }
 
+    public bool HasGuessedAllRivals(RoomPlayerSeat? player)
+    {
+        if (player is null) return false;
+        var rivals = GetRivals(player);
+        return rivals.Count > 0 && rivals.All(rival => player.GuessedTargetPlayerIds.Contains(rival.PlayerId));
+    }
+
     public bool AllPlayersGuessedAllOpponents()
     {
         var ordered = GetOrderedPlayers();
@@ -333,8 +341,24 @@ public sealed class GameRoom
             }
         }
 
-        var nextIndex = idx < 0 ? 0 : (idx + 1) % ordered.Count;
-        return ordered[nextIndex].PlayerId;
+        var startIndex = idx < 0 ? 0 : (idx + 1) % ordered.Count;
+        var fallbackId = ordered[startIndex].PlayerId;
+
+        if (!IsMysteryDetective)
+        {
+            return fallbackId;
+        }
+
+        for (var offset = 0; offset < ordered.Count; offset++)
+        {
+            var candidate = ordered[(startIndex + offset) % ordered.Count];
+            if (!HasGuessedAllRivals(candidate))
+            {
+                return candidate.PlayerId;
+            }
+        }
+
+        return fallbackId;
     }
 
     public void SetCurrentTurnPlayer(string playerId)

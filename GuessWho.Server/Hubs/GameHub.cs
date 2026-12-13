@@ -175,6 +175,11 @@ public class GameHub : Hub
             }
             else
             {
+                if (r.IsMysteryDetective)
+                {
+                    guesser.Score -= GameRoom.MysteryDetectiveWrongGuessPenalty;
+                }
+
                 r.LastWrongGuessByRole = guesser.Role;
                 r.LastWrongGuessByPlayerId = guesser.PlayerId;
                 r.LastWrongGuessTargetPlayerId = targetOpponent.PlayerId;

@@ -45,6 +45,12 @@ function getTeamDisplayName(teamKey) {
     return '';
 }
 
+function formatScore(value) {
+    const num = Number(value);
+    if (!Number.isFinite(num)) return '0';
+    return Number.isInteger(num) ? String(num) : num.toFixed(1);
+}
+
 class ErrorBoundary extends Component {
     constructor(props) {
         super(props);
@@ -490,6 +496,7 @@ function GuessWhoContent() {
         }
         if (currentMyScore > prevMyScoreRef.current && roomState?.status === 'Playing') {
             const earnedPoints = currentMyScore - prevMyScoreRef.current;
+            const formattedEarnedPoints = formatScore(earnedPoints);
             const guessedTarget = pendingGuessTargetIdRef.current || selectedGuessTargetId;
             if (guessedTarget) {
                 setMySolvedIds(prev => (
@@ -501,7 +508,7 @@ function GuessWhoContent() {
             pendingGuessTargetIdRef.current = '';
             setCorrectGuessPopup({
                 id: Date.now(),
-                title: `Correct guess! +${earnedPoints} point${earnedPoints === 1 ? '' : 's'}`,
+                title: `Correct guess! +${formattedEarnedPoints} point${earnedPoints === 1 ? '' : 's'}`,
                 subtitle: isMysteryDetective && currentMyBonus > 0
                     ? 'Includes speed deduction bonus! Turn passed to the next player.'
                     : 'Turn passed to the next player.',
@@ -541,14 +548,15 @@ function GuessWhoContent() {
 
         const guessedName = roomState?.lastWrongGuessCardName ?? roomState?.LastWrongGuessCardName ?? 'that character';
         const guessedImage = roomState?.lastWrongGuessCardImageUrl ?? roomState?.LastWrongGuessCardImageUrl ?? '';
+        const penaltyNote = isMysteryDetective ? ' (-0.5 pts)' : '';
 
         setWrongGuessPopup({
             id: wrongGuessId,
             guessedName,
             guessedImage,
             title: iGuessedWrong
-                ? `Wrong guess — ${guessedName}`
-                : `${guesserName} guessed ${guessedName} — Wrong!`,
+                ? `Wrong guess — ${guessedName}${penaltyNote}`
+                : `${guesserName} guessed ${guessedName} — Wrong!${penaltyNote}`,
             subtitle: iGuessedWrong
                 ? `${nextTurnName}'s turn to ask or guess.`
                 : 'Your turn to ask or guess.',
@@ -556,6 +564,7 @@ function GuessWhoContent() {
     }, [
         activeRoomSession,
         getPlayerNameById,
+        isMysteryDetective,
         myPlayerId,
         players,
         roomState?.lastWrongGuessId,
@@ -1330,7 +1339,6 @@ function GuessWhoContent() {
         ? Math.max(0, totalCardsCount - peekOpponentOpenCount)
         : (hasExplicitFlipIds ? resolvedPeekFlipIds.length : 0);
 
-    // Never mark arbitrary cards as flipped when per-player card IDs are absent; only flip known card IDs.
     const peekCards = safeCards.map(c => ({
         ...c,
         isFlipped: hasExplicitFlipIds ? opponentFlippedSet.has(String(c.id)) : false,
@@ -1404,7 +1412,6 @@ function GuessWhoContent() {
             ? pidLower === String(myPlayerId).toLowerCase()
             : (p?.role ?? p?.Role) === myRole;
 
-        // Only mark Guessed ✓ when that specific opponent's ID is in myGuessedTargetPlayerIds or mySolvedIds.
         const isGuessedByMe = !isMe && (
             explicitGuessedIdsFromServer.has(pidLower) || locallyGuessedIds.has(pidLower)
         );
@@ -1755,8 +1762,8 @@ function GuessWhoContent() {
                 <section className="match-hud" aria-label="Match status">
                     {isTeamMode && (typeof teamAScore === 'number' || typeof teamBScore === 'number') && (
                         <div className="team-scores-bar">
-                            <span className="deck-count-pill">Team A: {teamAScore ?? 0}</span>
-                            <span className="deck-count-pill">Team B: {teamBScore ?? 0}</span>
+                            <span className="deck-count-pill">Team A: {formatScore(teamAScore ?? 0)}</span>
+                            <span className="deck-count-pill">Team B: {formatScore(teamBScore ?? 0)}</span>
                             {teammateTargetCard && (
                                 <span className="deck-count-pill">
                                     Partner ({teammateName || 'Teammate'}) Card: {teammateTargetCard?.name ?? teammateTargetCard?.Name}
@@ -1770,7 +1777,7 @@ function GuessWhoContent() {
                             const pid = String(player?.playerId ?? player?.PlayerId ?? idx);
                             const pname = player?.name ?? player?.Name ?? `Player ${idx + 1}`;
                             const pTeam = getTeamDisplayName(player?.teamKey ?? player?.TeamKey);
-                            const pscore = player?.score ?? player?.Score ?? 0;
+                            const pscore = formatScore(player?.score ?? player?.Score ?? 0);
                             const pbonus = Number(player?.bonusPoints ?? player?.BonusPoints ?? 0);
                             const popen = player?.openCardsCount ?? player?.OpenCardsCount ?? 0;
                             const isActiveSeat = Boolean(player?.isCurrentTurn ?? player?.IsCurrentTurn);
@@ -1800,7 +1807,7 @@ function GuessWhoContent() {
                                             <span className="vs-player-score">
                                                 Score: <strong>{pscore}</strong>
                                                 {pbonus > 0 && (
-                                                    <span className="bonus-points-badge">+{pbonus} Bonus</span>
+                                                    <span className="bonus-points-badge">+{formatScore(pbonus)} Bonus</span>
                                                 )}
                                             </span>
                                         )}
@@ -1884,6 +1891,7 @@ function GuessWhoContent() {
                                 : entry.isGuessedByMe
                                     ? 'Guessed ✓'
                                     : 'Not Guessed';
+                            const numericScore = Number(entry.score ?? 0);
 
                             return (
                                 <div
@@ -1902,7 +1910,7 @@ function GuessWhoContent() {
                                     <div className="game-over-reveal__meta">
                                         {!isEveryoneVsEveryone && (
                                             <span className="game-over-reveal__score">
-                                                {entry.score} {entry.score === 1 ? 'pt' : 'pts'}
+                                                {formatScore(entry.score)} {numericScore === 1 ? 'pt' : 'pts'}
                                             </span>
                                         )}
                                         <span
@@ -1938,7 +1946,7 @@ function GuessWhoContent() {
                                 <div className="game-over-stats-pill__item">
                                     <span className="game-over-stats-pill__label">Your Score</span>
                                     <strong className="game-over-stats-pill__value">
-                                        {roomState?.myScore ?? meSeat?.score ?? 0}
+                                        {formatScore(roomState?.myScore ?? meSeat?.score ?? 0)}
                                     </strong>
                                 </div>
                                 <span className="game-over-stats-pill__divider" aria-hidden="true" />
@@ -2265,6 +2273,7 @@ function GuessWhoContent() {
                                 onSendQuestion={handleSendQuestion}
                                 onAnswerQuestion={handleAnswerQuestion}
                                 myTargetCard={rawMyTarget}
+                                hideInlineAnswerButtons={true}
                                 disabled={isSubmitting}
                             />
                         </div>

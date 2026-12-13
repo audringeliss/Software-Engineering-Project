@@ -38,7 +38,7 @@ public sealed record RoomPlayerSummaryResponse(
     string Role,
     int SeatIndex,
     bool IsHost,
-    int Score,
+    double Score,
     bool HasSelectedTarget,
     int OpenCardsCount,
     IReadOnlyList<string> GuessedTargetPlayerIds,
@@ -46,7 +46,7 @@ public sealed record RoomPlayerSummaryResponse(
     int BonusPoints = 0,
     string? TeamKey = null,
     string? TeamName = null,
-    int TeamScore = 0);
+    double TeamScore = 0);
 
 public sealed record RoomStateResponse(
     string RoomCode,

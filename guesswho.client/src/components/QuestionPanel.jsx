@@ -32,6 +32,7 @@ export default function QuestionPanel({
   onAskQuestion,
   onAnswerQuestion,
   onOpenGuessModal,
+  hideInlineAnswerButtons = true,
   disabled = false,
 }) {
   const [internalQuestionText, setInternalQuestionText] = useState("");
@@ -93,7 +94,11 @@ export default function QuestionPanel({
     [players, myPlayerId, isTeamMode, myTeamKey]
   );
 
-  const eligibleOpponents = opponents.length > 0 ? opponents : allOpponents;
+  const eligibleOpponents = isMysteryDetective
+    ? opponents
+    : opponents.length > 0
+    ? opponents
+    : allOpponents;
 
   useEffect(() => {
     if (isMysteryDetective) {
@@ -167,10 +172,15 @@ export default function QuestionPanel({
     )
   );
 
-  const canAskNow =
+  const hasGuessedAllRivals =
+    isMysteryDetective && allOpponents.length > 0 && opponents.length === 0;
+
+  const baseCanAskNow =
     typeof isMyTurnToAsk === "boolean"
       ? isMyTurnToAsk
       : Boolean(isMyTurn) && !pendingQuestion;
+
+  const canAskNow = baseCanAskNow && !hasGuessedAllRivals;
 
   const handleAskSubmit = (e) => {
     e.preventDefault();
@@ -194,6 +204,7 @@ export default function QuestionPanel({
   if (pendingQuestion) {
     const answeredCount = pendingQuestionAnsweredPlayerIds.length;
     const totalExpected = effectiveTargetIds.length || 1;
+    const needsMyAnswer = iAmExpectedResponder && !iHaveAlreadyAnswered;
 
     return (
       <section className="panel question-panel pending-state">
@@ -251,7 +262,7 @@ export default function QuestionPanel({
             </div>
           )}
 
-          {iAmExpectedResponder && !iHaveAlreadyAnswered ? (
+          {needsMyAnswer && !hideInlineAnswerButtons ? (
             <div className="answer-section">
               <p className="answer-prompt">
                 Does this match{" "}
@@ -283,7 +294,13 @@ export default function QuestionPanel({
             </div>
           ) : (
             <p className="waiting-message">
-              {iHaveAlreadyAnswered
+              {needsMyAnswer
+                ? `Answer the pop-up prompt for ${
+                    myTargetCard?.name ??
+                    myTargetCard?.Name ??
+                    "your secret card"
+                  }...`
+                : iHaveAlreadyAnswered
                 ? "Your answer is locked in. Waiting for remaining players..."
                 : isMysteryDetective
                 ? `Waiting for ${Math.max(
@@ -382,19 +399,46 @@ export default function QuestionPanel({
     );
   }
 
+  if (hasGuessedAllRivals) {
+    return (
+      <section className="panel question-panel waiting-turn">
+        <div className="question-panel__ask">
+          <span className="panel-tag">ALL TARGETS GUESSED</span>
+          <p className="waiting-message">
+            You have guessed all rivals. Waiting for other players to finish or
+            the round to advance...
+          </p>
+        </div>
+      </section>
+    );
+  }
+
   const activePlayer = players.find(
     (p) => p?.isCurrentTurn ?? p?.IsCurrentTurn
   );
+  const activePlayerId = String(
+    activePlayer?.playerId ?? activePlayer?.PlayerId ?? ""
+  );
+  const isActivePlayerMe =
+    Boolean(activePlayerId) &&
+    activePlayerId.toLowerCase() === String(myPlayerId ?? "").toLowerCase();
+
   return (
     <section className="panel question-panel waiting-turn">
       <div className="question-panel__ask">
         <span className="panel-tag">OPPONENT TURN</span>
         <p className="waiting-message">
-          Waiting for{" "}
-          <strong>
-            {activePlayer?.name ?? activePlayer?.Name ?? "opponent"}
-          </strong>{" "}
-          to ask a question or make a guess...
+          {isActivePlayerMe ? (
+            "Waiting for your turn state to update..."
+          ) : (
+            <>
+              Waiting for{" "}
+              <strong>
+                {activePlayer?.name ?? activePlayer?.Name ?? "opponent"}
+              </strong>{" "}
+              to ask a question or make a guess...
+            </>
+          )}
         </p>
       </div>
     </section>
