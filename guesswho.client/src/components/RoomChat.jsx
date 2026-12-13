@@ -18,30 +18,46 @@ function normalizeMessages(payload) {
 
     return list.map((msg, idx) => {
         const rawTime = msg?.createdAt ?? msg?.CreatedAt ?? '';
+        const rawScope = String(msg?.scope ?? msg?.Scope ?? 'all').trim().toLowerCase();
 
         return {
             id: msg?.id ?? msg?.Id ?? `${rawTime}-${idx}`,
             senderName: String(msg?.senderName ?? msg?.SenderName ?? 'Player'),
             senderRole: String(msg?.senderRole ?? msg?.SenderRole ?? '').toLowerCase(),
             senderId: String(msg?.senderId ?? msg?.SenderId ?? msg?.playerId ?? msg?.PlayerId ?? ''),
+            scope: rawScope === 'team' ? 'team' : 'all',
             text: msg?.text ?? msg?.Text ?? '',
         };
     });
 }
 
-export default function RoomChat({ roomCode, playerId, playerName = '', myRole = '' }) {
+export default function RoomChat({
+    roomCode,
+    playerId,
+    playerName = '',
+    myRole = '',
+    isTeamMode = false,
+    teamLabel = '',
+}) {
     const [isOpen, setIsOpen] = useState(true);
+    const [chatScope, setChatScope] = useState('all');
     const [messages, setMessages] = useState([]);
     const [draft, setDraft] = useState('');
     const [error, setError] = useState('');
     const [isSending, setIsSending] = useState(false);
     const messagesEndRef = useRef(null);
 
+    const activeScope = isTeamMode ? chatScope : 'all';
+
     const fetchMessages = useCallback(async () => {
         if (!roomCode || !playerId) return;
         try {
+            const query = new URLSearchParams({
+                playerId: String(playerId),
+                ...(isTeamMode ? { scope: activeScope } : {}),
+            });
             const res = await fetch(
-                `/api/rooms/${encodeURIComponent(roomCode)}/chat?playerId=${encodeURIComponent(playerId)}`
+                `/api/rooms/${encodeURIComponent(roomCode)}/chat?${query.toString()}`
             );
             if (!res.ok) {
                 const detail = await res.text().catch(() => '');
@@ -54,7 +70,7 @@ export default function RoomChat({ roomCode, playerId, playerName = '', myRole =
             setError(err?.message || 'Could not load chat messages.');
             console.error('Room chat refresh failed:', err);
         }
-    }, [roomCode, playerId]);
+    }, [roomCode, playerId, isTeamMode, activeScope]);
 
     useEffect(() => {
         if (!roomCode || !playerId) return undefined;
@@ -94,6 +110,7 @@ export default function RoomChat({ roomCode, playerId, playerName = '', myRole =
                 body: JSON.stringify({
                     playerId,
                     text: trimmed,
+                    scope: activeScope,
                 }),
             });
             if (!res.ok) {
@@ -143,6 +160,10 @@ export default function RoomChat({ roomCode, playerId, playerName = '', myRole =
         return false;
     };
 
+    const visibleMessages = isTeamMode
+        ? messages.filter((m) => activeScope === 'team' ? m.scope === 'team' : m.scope !== 'team')
+        : messages;
+
     return (
         <aside
             className={`room-chat room-chat--messenger ${isOpen ? 'room-chat--open' : 'room-chat--collapsed'}`}
@@ -155,7 +176,9 @@ export default function RoomChat({ roomCode, playerId, playerName = '', myRole =
                 aria-expanded={isOpen}
             >
                 <span className="room-chat__header-left">
-                    <span className="room-chat__title">Room Chat</span>
+                    <span className="room-chat__title">
+                        {isTeamMode && teamLabel ? `${teamLabel} Chat` : 'Room Chat'}
+                    </span>
                 </span>
                 <span className="room-chat__toggle-icon" aria-hidden="true">
                     {isOpen ? '—' : '▴'}
@@ -164,13 +187,40 @@ export default function RoomChat({ roomCode, playerId, playerName = '', myRole =
 
             {isOpen && (
                 <div className="room-chat__body">
+                    {isTeamMode && (
+                        <div className="category-row-toolbar" style={{ margin: '8px 10px 0' }}>
+                            <div className="category-row-switcher" role="group" aria-label="Chat channel">
+                                <button
+                                    type="button"
+                                    onClick={() => setChatScope('all')}
+                                    className={`category-row-btn ${activeScope === 'all' ? 'category-row-btn--active' : ''}`}
+                                    aria-pressed={activeScope === 'all'}
+                                >
+                                    All Chat
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => setChatScope('team')}
+                                    className={`category-row-btn ${activeScope === 'team' ? 'category-row-btn--active' : ''}`}
+                                    aria-pressed={activeScope === 'team'}
+                                >
+                                    {teamLabel ? `${teamLabel} Only` : 'Team Only'}
+                                </button>
+                            </div>
+                        </div>
+                    )}
+
                     <div className="room-chat__messages">
-                        {messages.length === 0 ? (
-                            <p className="room-chat__empty">No messages yet. Say hello!</p>
+                        {visibleMessages.length === 0 ? (
+                            <p className="room-chat__empty">
+                                {activeScope === 'team'
+                                    ? 'No team messages yet. Plan your next move with your partner!'
+                                    : 'No messages yet. Say hello!'}
+                            </p>
                         ) : (
-                            messages.map((msg, idx) => {
-                                const prevMsg = idx > 0 ? messages[idx - 1] : null;
-                                const nextMsg = idx < messages.length - 1 ? messages[idx + 1] : null;
+                            visibleMessages.map((msg, idx) => {
+                                const prevMsg = idx > 0 ? visibleMessages[idx - 1] : null;
+                                const nextMsg = idx < visibleMessages.length - 1 ? visibleMessages[idx + 1] : null;
                                 const isMe = isOutgoingMessage(msg);
                                 const prevIsMe = prevMsg ? isOutgoingMessage(prevMsg) : false;
                                 const nextIsMe = nextMsg ? isOutgoingMessage(nextMsg) : false;
@@ -208,7 +258,10 @@ export default function RoomChat({ roomCode, playerId, playerName = '', myRole =
 
                                             <div className="msg-bubble-column">
                                                 {!isMe && !sameSenderAsPrev && (
-                                                    <span className="msg-sender">{msg.senderName}</span>
+                                                    <span className="msg-sender">
+                                                        {msg.senderName}
+                                                        {msg.scope === 'team' ? ' [TEAM]' : ''}
+                                                    </span>
                                                 )}
                                                 <div className="msg-bubble">
                                                     <p>{msg.text}</p>
@@ -229,7 +282,7 @@ export default function RoomChat({ roomCode, playerId, playerName = '', myRole =
                             type="text"
                             value={draft}
                             onChange={e => setDraft(e.target.value)}
-                            placeholder="Write a message..."
+                            placeholder={activeScope === 'team' ? 'Message your teammate...' : 'Write a message...'}
                             autoFocus
                         />
                         <button type="submit" disabled={!draft.trim() || isSending}>

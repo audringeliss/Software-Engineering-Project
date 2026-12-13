@@ -35,7 +35,6 @@ function GuessModal({ opponentCards, targetOpponentName = '', onGuessSubmit, onC
                     Select the card you believe is {targetOpponentName ? `${targetOpponentName}'s` : "your opponent's"} secret target. Choose wisely!
                 </p>
 
-                {/* Grid of remaining cards to choose from */}
                 <div style={{
                     display: 'grid',
                     gridTemplateColumns: 'repeat(auto-fill, minmax(130px, 1fr))',
@@ -75,7 +74,6 @@ function GuessModal({ opponentCards, targetOpponentName = '', onGuessSubmit, onC
                     })}
                 </div>
 
-                {/* Action Buttons */}
                 <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '12px' }}>
                     <button
                         onClick={onClose}

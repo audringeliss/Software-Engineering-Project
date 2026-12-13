@@ -4547,3 +4547,106 @@ body {
         padding: 9px;
     }
 }
+
+/* ==========================================================================
+   Team Guess Who (3rd Game Mode) Additions
+   ========================================================================== */
+
+.team-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 10px;
+    border-radius: 999px;
+    font-size: 0.72rem;
+    font-weight: 800;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    border: 1px solid rgba(148, 163, 184, 0.3);
+    background: rgba(30, 41, 59, 0.85);
+    color: #e2e8f0;
+}
+
+.team-badge--a {
+    background: rgba(56, 189, 248, 0.16);
+    border-color: rgba(56, 189, 248, 0.48);
+    color: #7dd3fc;
+}
+
+.team-badge--b {
+    background: rgba(251, 191, 36, 0.16);
+    border-color: rgba(251, 191, 36, 0.48);
+    color: #fde68a;
+}
+
+.room-setup__pill--disabled-mode {
+    opacity: 0.42;
+    cursor: not-allowed;
+}
+
+.room-setup__seat--team-a {
+    border-color: rgba(56, 189, 248, 0.45);
+    background: rgba(14, 116, 144, 0.16);
+}
+
+.room-setup__seat--team-b {
+    border-color: rgba(251, 191, 36, 0.45);
+    background: rgba(180, 83, 9, 0.16);
+}
+
+.room-waiting__roster li.team-a {
+    border-left: 3px solid #38bdf8;
+}
+
+.room-waiting__roster li.team-b {
+    border-left: 3px solid #fbbf24;
+}
+
+.vs-player-card--team-a {
+    border-left: 3px solid #38bdf8;
+}
+
+.vs-player-card--team-b {
+    border-left: 3px solid #fbbf24;
+}
+
+.teammate-secret-callout {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 8px 14px;
+    margin-top: 6px;
+    border-radius: 12px;
+    background: rgba(56, 189, 248, 0.1);
+    border: 1px solid rgba(56, 189, 248, 0.32);
+    color: #cbd5e1;
+    font-size: 0.88rem;
+}
+
+.teammate-secret-callout strong {
+    color: #7dd3fc;
+}
+
+.room-chat--messenger .room-chat__channel-bar {
+    padding: 8px 10px 4px;
+    margin: 0;
+    background: #141416;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.room-chat--messenger .msg-row--team .msg-bubble {
+    border: 1px solid rgba(56, 189, 248, 0.45);
+    box-shadow: 0 0 12px rgba(56, 189, 248, 0.15);
+}
+
+.game-over-reveal--teammate {
+    border: 2px solid #a78bfa;
+    box-shadow: 0 0 16px rgba(167, 139, 250, 0.2);
+}
+
+.game-over-reveal--teammate .game-over-reveal__label {
+    color: #ddd6fe;
+    background: rgba(167, 139, 250, 0.18);
+    border: 1px solid rgba(167, 139, 250, 0.45);
+}

@@ -6,6 +6,10 @@ function SecretCardSelector({
     selectedCardId = null,
     isLockedIn = false,
     opponentName = 'Opponent',
+    isTeamMode = false,
+    teamLabel = '',
+    teammateName = '',
+    teammateCard = null,
     onSelectCard,
     onConfirmSecretCard,
     onChangeSecretCard
@@ -81,17 +85,31 @@ function SecretCardSelector({
         }
     };
 
+    const teammateCardName = useMemo(() => {
+        if (!teammateCard) return '';
+        if (typeof teammateCard === 'string') return teammateCard;
+        return teammateCard.name ?? teammateCard.Name ?? '';
+    }, [teammateCard]);
+
     if (isLockedIn && activeCard) {
+        const teamPrefix = isTeamMode && teamLabel ? `${teamLabel} • ` : '';
+        const waitingCopy = isTeamMode
+            ? `Only ${teammateName || 'your teammate'} can see this pick. Waiting for all players to lock in their secret card...`
+            : `${opponentName} won't see this pick. Waiting for ${opponentName} to finish choosing their secret card...`;
+
         return (
             <section className="panel secret-picker secret-picker--locked" aria-live="polite">
                 <div className="secret-locked-view">
                     <span className="secret-picker__badge secret-picker__badge--locked">
-                        SECRET CARD LOCKED IN
+                        {teamPrefix}SECRET CARD LOCKED IN
                     </span>
                     <h2>Your Secret Card: {activeCard.name}</h2>
-                    <p>
-                        {opponentName} won&apos;t see this pick. Waiting for {opponentName} to finish choosing their secret card...
-                    </p>
+                    <p>{waitingCopy}</p>
+                    {isTeamMode && teammateCardName && (
+                        <p>
+                            Teammate ({teammateName || 'Partner'}) secret card: <strong>{teammateCardName}</strong>
+                        </p>
+                    )}
 
                     <article
                         className="secret-card-tile secret-card-tile--selected secret-locked-square"
@@ -134,12 +152,18 @@ function SecretCardSelector({
         );
     }
 
+    const headerSubtitle = isTeamMode
+        ? `Pick the card ${opponentName} has to guess`
+        : `Pick who or what ${opponentName} has to guess`;
+
     return (
         <section className="panel secret-picker" aria-live="polite">
             <div className="secret-picker__header">
                 <div>
-                    <span className="secret-picker__badge">CHOOSE YOUR SECRET CARD</span>
-                    <h2>Pick who or what {opponentName} has to guess</h2>
+                    <span className="secret-picker__badge">
+                        {isTeamMode && teamLabel ? `${teamLabel} • CHOOSE YOUR SECRET CARD` : 'CHOOSE YOUR SECRET CARD'}
+                    </span>
+                    <h2>{headerSubtitle}</h2>
                 </div>
 
                 <div className="secret-picker__toolbar">
@@ -148,7 +172,7 @@ function SecretCardSelector({
                             type="search"
                             value={searchQuery}
                             onChange={(e) => setSearchQuery(e.target.value)}
-                            placeholder="Filter cards by name..."
+                            placeholder={`Filter ${categoryLabel.toLowerCase()} by name...`}
                             aria-label="Filter cards by name"
                             className="secret-search__input"
                         />
