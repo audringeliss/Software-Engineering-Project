@@ -288,8 +288,10 @@ function GuessWhoContent() {
         ?? roomState?.GameMode
         ?? configuredSettings.gameMode
         ?? 'EveryoneVsEveryone';
-    const isMysteryDetective = String(gameMode).toLowerCase() === 'mysterydetective';
-    const isTeamMode = String(gameMode).toLowerCase() === 'teamguesswho';
+    const normalizedMode = String(gameMode).toLowerCase();
+    const isEveryoneVsEveryone = normalizedMode === 'everyonevseveryone';
+    const isMysteryDetective = normalizedMode === 'mysterydetective';
+    const isTeamMode = normalizedMode === 'teamguesswho';
 
     const players = Array.isArray(roomState?.players) ? roomState.players : [];
     const meSeat = players.find(
@@ -1182,7 +1184,6 @@ function GuessWhoContent() {
     const hasRemainingGuessTargets = opponents.length === 0
         ? true
         : solvedOpponentCount < opponents.length;
-    const allOpponentsSolved = opponents.length > 0 && solvedOpponentCount >= opponents.length;
 
     const canMakeGuess =
         isPlaying &&
@@ -1384,6 +1385,11 @@ function GuessWhoContent() {
         ])
     );
 
+    const explicitGuessedIdsFromServer = new Set(
+        (Array.isArray(serverMyGuessedIds) ? serverMyGuessedIds : []).map(id => String(id).toLowerCase())
+    );
+    const locallyGuessedIds = new Set(mySolvedIds.map(id => String(id).toLowerCase()));
+
     const orderedGameOverPlayers = players.length > 0
         ? players
         : [
@@ -1397,7 +1403,12 @@ function GuessWhoContent() {
         const isMe = myPlayerId
             ? pidLower === String(myPlayerId).toLowerCase()
             : (p?.role ?? p?.Role) === myRole;
-        const isGuessedByMe = !isMe && normalizedMyGuessedIds.has(pidLower);
+
+        // Only mark Guessed ✓ when that specific opponent's ID is in myGuessedTargetPlayerIds or mySolvedIds.
+        const isGuessedByMe = !isMe && (
+            explicitGuessedIdsFromServer.has(pidLower) || locallyGuessedIds.has(pidLower)
+        );
+
         const playerScore = isMe
             ? (roomState?.myScore ?? p?.score ?? p?.Score ?? 0)
             : (p?.score ?? p?.Score ?? 0);
@@ -1785,12 +1796,14 @@ function GuessWhoContent() {
                                         </div>
                                     </div>
                                     <div className="vs-player-meta">
-                                        <span className="vs-player-score">
-                                            Score: <strong>{pscore}</strong>
-                                            {pbonus > 0 && (
-                                                <span className="bonus-points-badge">+{pbonus} Bonus</span>
-                                            )}
-                                        </span>
+                                        {!isEveryoneVsEveryone && (
+                                            <span className="vs-player-score">
+                                                Score: <strong>{pscore}</strong>
+                                                {pbonus > 0 && (
+                                                    <span className="bonus-points-badge">+{pbonus} Bonus</span>
+                                                )}
+                                            </span>
+                                        )}
                                         <span className="vs-card-count">{popen} / {totalCardsCount} open</span>
                                     </div>
                                 </div>
@@ -1876,21 +1889,27 @@ function GuessWhoContent() {
                                 <div
                                     key={entry.playerId}
                                     className={`game-over-reveal ${
-                                        entry.isGuessedByMe
-                                            ? 'game-over-reveal--guessed'
-                                            : 'game-over-reveal--neutral'
+                                        entry.isMe
+                                            ? 'game-over-reveal--neutral'
+                                            : entry.isGuessedByMe
+                                                ? 'game-over-reveal--guessed'
+                                                : 'game-over-reveal--unguessed'
                                     }`}
                                 >
                                     <span className="game-over-reveal__player">
                                         {entry.isMe ? `${entry.playerName} (You)` : entry.playerName}
                                     </span>
                                     <div className="game-over-reveal__meta">
-                                        <span className="game-over-reveal__score">
-                                            {entry.score} {entry.score === 1 ? 'pt' : 'pts'}
-                                        </span>
+                                        {!isEveryoneVsEveryone && (
+                                            <span className="game-over-reveal__score">
+                                                {entry.score} {entry.score === 1 ? 'pt' : 'pts'}
+                                            </span>
+                                        )}
                                         <span
                                             className={`game-over-reveal__label ${
-                                                entry.isGuessedByMe ? 'game-over-reveal__label--solved' : ''
+                                                !entry.isMe
+                                                    ? (entry.isGuessedByMe ? 'game-over-reveal__label--solved' : 'game-over-reveal__label--unsolved')
+                                                    : ''
                                             }`}
                                         >
                                             {statusLabel}
@@ -1914,13 +1933,17 @@ function GuessWhoContent() {
                     </div>
 
                     <div className="game-over-stats-pill">
-                        <div className="game-over-stats-pill__item">
-                            <span className="game-over-stats-pill__label">Your Score</span>
-                            <strong className="game-over-stats-pill__value">
-                                {roomState?.myScore ?? meSeat?.score ?? 0}
-                            </strong>
-                        </div>
-                        <span className="game-over-stats-pill__divider" aria-hidden="true" />
+                        {!isEveryoneVsEveryone && (
+                            <>
+                                <div className="game-over-stats-pill__item">
+                                    <span className="game-over-stats-pill__label">Your Score</span>
+                                    <strong className="game-over-stats-pill__value">
+                                        {roomState?.myScore ?? meSeat?.score ?? 0}
+                                    </strong>
+                                </div>
+                                <span className="game-over-stats-pill__divider" aria-hidden="true" />
+                            </>
+                        )}
                         <div className="game-over-stats-pill__item">
                             <span className="game-over-stats-pill__label">Questions</span>
                             <strong className="game-over-stats-pill__value">{myFilteredHistory.length}</strong>
