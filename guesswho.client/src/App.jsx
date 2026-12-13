@@ -33,8 +33,8 @@ function getPhaseRank(status) {
 
 function normalizeTeamKey(raw) {
     const val = String(raw ?? '').trim().toLowerCase();
-    if (val === 'teama' || val === 'a') return 'teamA';
-    if (val === 'teamb' || val === 'b') return 'teamB';
+    if (val === 'teama' || val === 'team a' || val === 'a') return 'teamA';
+    if (val === 'teamb' || val === 'team b' || val === 'b') return 'teamB';
     return '';
 }
 
@@ -1373,13 +1373,15 @@ function GuessWhoContent() {
 
     const winnerTeamKey = normalizeTeamKey(roomState?.winnerTeamKey ?? roomState?.WinnerTeamKey ?? '');
     const winnerPlayerId = roomState?.winnerPlayerId ?? roomState?.WinnerPlayerId ?? '';
-    const didIWin = isTeamMode && winnerTeamKey && myTeamKey
-        ? winnerTeamKey === myTeamKey
+    const inferredWinnerTeamKey =
+        winnerTeamKey || (isTeamMode ? normalizeTeamKey(roomState?.winnerName ?? roomState?.WinnerName ?? '') : '');
+    const didIWin = isTeamMode
+        ? Boolean(inferredWinnerTeamKey && myTeamKey && inferredWinnerTeamKey === myTeamKey)
         : winnerPlayerId && myPlayerId
             ? String(winnerPlayerId).toLowerCase() === String(myPlayerId).toLowerCase()
             : Boolean(roomState?.winnerRole && myRole && roomState.winnerRole === myRole);
-    const winnerLabel = (isTeamMode && winnerTeamKey)
-        ? getTeamDisplayName(winnerTeamKey)
+    const winnerLabel = (isTeamMode && inferredWinnerTeamKey)
+        ? getTeamDisplayName(inferredWinnerTeamKey)
         : (roomState?.winnerName
             || roomState?.WinnerName
             || getPlayerNameById(winnerPlayerId, roomState?.winnerRole)
@@ -1909,7 +1911,7 @@ function GuessWhoContent() {
                                         : (colIdx === 0 ? idx < 2 : idx >= 2)
                                 );
                                 const isMyTeamCol = myTeamKey === teamCol.key;
-                                const isWinnerCol = winnerTeamKey === teamCol.key;
+                                const isWinnerCol = inferredWinnerTeamKey === teamCol.key;
 
                                 return (
                                     <div
