@@ -35,7 +35,11 @@ public sealed class GameRoomStore
         string gameMode = "EveryoneVsEveryone",
         int? userId = null)
     {
-        var desiredSize = Math.Clamp(maxPlayers, GameRoom.MinPlayers, GameRoom.MaxPlayers);
+        var normalizedMode = string.IsNullOrWhiteSpace(gameMode) ? "EveryoneVsEveryone" : gameMode.Trim();
+        var isTeamMode = string.Equals(normalizedMode, "TeamGuessWho", StringComparison.OrdinalIgnoreCase);
+        var desiredSize = isTeamMode
+            ? GameRoom.TeamModePlayerCount
+            : Math.Clamp(maxPlayers, GameRoom.MinPlayers, GameRoom.MaxPlayers);
 
         while (true)
         {
@@ -44,7 +48,7 @@ public sealed class GameRoomStore
             var room = new GameRoom
             {
                 Code = code,
-                GameMode = string.IsNullOrWhiteSpace(gameMode) ? "EveryoneVsEveryone" : gameMode.Trim(),
+                GameMode = normalizedMode,
                 TargetPlayerCount = desiredSize,
                 Status = "WaitingForPlayer",
                 CreatedAt = DateTime.UtcNow,
@@ -195,11 +199,19 @@ public sealed class GameRoomStore
 
                 if (string.Equals(room.Status, "Playing", StringComparison.OrdinalIgnoreCase))
                 {
+                    var disconnectedTeam = room.IsTeamGuessWho ? room.GetTeamKeyForPlayer(disconnectedPlayer) : null;
                     var winner = room.GetOrderedPlayers()
-                        .Where(player => !string.Equals(player.PlayerId, disconnectedPlayer.PlayerId, StringComparison.OrdinalIgnoreCase))
+                        .Where(player => room.IsTeamGuessWho
+                            ? !string.Equals(room.GetTeamKeyForPlayer(player), disconnectedTeam, StringComparison.OrdinalIgnoreCase)
+                            : !string.Equals(player.PlayerId, disconnectedPlayer.PlayerId, StringComparison.OrdinalIgnoreCase))
                         .OrderByDescending(player => player.Score)
                         .ThenBy(player => player.SeatIndex)
-                        .FirstOrDefault();
+                        .FirstOrDefault()
+                        ?? room.GetOrderedPlayers()
+                            .Where(player => !string.Equals(player.PlayerId, disconnectedPlayer.PlayerId, StringComparison.OrdinalIgnoreCase))
+                            .OrderByDescending(player => player.Score)
+                            .ThenBy(player => player.SeatIndex)
+                            .FirstOrDefault();
 
                     room.Status = "GameOver";
                     room.WinnerPlayerId = winner?.PlayerId;
@@ -235,7 +247,9 @@ public sealed class GameRoomStore
                 return null;
             }
 
-            var capacity = Math.Clamp(room.TargetPlayerCount, GameRoom.MinPlayers, GameRoom.MaxPlayers);
+            var capacity = room.IsTeamGuessWho
+                ? GameRoom.TeamModePlayerCount
+                : Math.Clamp(room.TargetPlayerCount, GameRoom.MinPlayers, GameRoom.MaxPlayers);
             if (room.Players.Count >= capacity)
             {
                 return null;
@@ -277,14 +291,74 @@ public sealed class GameRoomStore
                 return false;
             }
 
+            var requiredMinPlayers = room.IsTeamGuessWho
+                ? GameRoom.TeamModePlayerCount
+                : GameRoom.MinPlayers;
+
             if (!string.Equals(room.Status, "WaitingForPlayer", StringComparison.OrdinalIgnoreCase) ||
-                room.Players.Count < GameRoom.MinPlayers)
+                room.Players.Count < requiredMinPlayers)
             {
                 return false;
             }
 
             room.TargetPlayerCount = room.Players.Count;
             room.Status = "WaitingForCategory";
+            room.LastActivityAt = DateTime.UtcNow;
+            Save(room);
+            return true;
+        }
+    }
+
+    public bool SwitchTeam(GameRoom room, string requestingPlayerId)
+    {
+        var roomLock = GetRoomLock(room.Code);
+        lock (roomLock)
+        {
+            room.SyncLegacySeatFields();
+            if (!room.IsTeamGuessWho ||
+                !string.Equals(room.Status, "WaitingForPlayer", StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+
+            var ordered = room.GetOrderedPlayers().ToList();
+            var player = ordered.FirstOrDefault(p =>
+                string.Equals(p.PlayerId, requestingPlayerId, StringComparison.OrdinalIgnoreCase));
+            if (player is null)
+            {
+                return false;
+            }
+
+            var currentTeam = GameRoom.GetTeamKeyForSeat(player.SeatIndex);
+            var targetTeam = string.Equals(currentTeam, "teamA", StringComparison.OrdinalIgnoreCase)
+                ? "teamB"
+                : "teamA";
+
+            var targetTeamCount = ordered.Count(p =>
+                string.Equals(GameRoom.GetTeamKeyForSeat(p.SeatIndex), targetTeam, StringComparison.OrdinalIgnoreCase));
+
+            if (targetTeamCount < 2)
+            {
+                var candidateSeats = targetTeam == "teamA" ? new[] { 0, 2 } : new[] { 1, 3 };
+                var openSeat = candidateSeats.FirstOrDefault(s => ordered.All(p => p.SeatIndex != s));
+                player.SeatIndex = openSeat;
+                room.SyncLegacySeatFields();
+                room.LastActivityAt = DateTime.UtcNow;
+                Save(room);
+                return true;
+            }
+
+            var swapPartner = ordered.FirstOrDefault(p =>
+                !p.IsHost &&
+                string.Equals(GameRoom.GetTeamKeyForSeat(p.SeatIndex), targetTeam, StringComparison.OrdinalIgnoreCase));
+
+            if (swapPartner is null)
+            {
+                return false;
+            }
+
+            (player.SeatIndex, swapPartner.SeatIndex) = (swapPartner.SeatIndex, player.SeatIndex);
+            room.SyncLegacySeatFields();
             room.LastActivityAt = DateTime.UtcNow;
             Save(room);
             return true;
@@ -427,6 +501,8 @@ public sealed class GameRoomStore
                     .ToHashSet();
                 var winner = room.GetPlayerById(room.WinnerPlayerId) ?? room.GetPlayerByRole(room.WinnerRole)
                     ?? throw new InvalidOperationException("A completed game must have a winner.");
+                var winningTeam = room.IsTeamGuessWho ? room.GetTeamKeyForPlayer(winner) : null;
+
                 foreach (var playerGroup in orderedPlayers
                     .Where(player => player.UserId.HasValue)
                     .GroupBy(player => player.UserId!.Value))
@@ -436,12 +512,16 @@ public sealed class GameRoomStore
                         continue;
                     }
 
+                    bool isWin = room.IsTeamGuessWho && !string.IsNullOrWhiteSpace(winningTeam)
+                        ? playerGroup.Any(player => string.Equals(room.GetTeamKeyForPlayer(player), winningTeam, StringComparison.OrdinalIgnoreCase))
+                        : playerGroup.Any(player => player.PlayerId == winner.PlayerId);
+
                     db.PlayerGameResults.Add(new PlayerGameResultEntity
                     {
                         UserId = playerGroup.Key,
                         RoomCode = room.Code,
                         RoundNumber = room.RoundNumber,
-                        IsWin = playerGroup.Any(player => player.PlayerId == winner.PlayerId),
+                        IsWin = isWin,
                         Category = room.Category,
                         QuestionCount = room.QuestionsAskedCount
                     });

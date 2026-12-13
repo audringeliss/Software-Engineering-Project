@@ -37,10 +37,20 @@ public class GameHub : Hub
         }
 
         await Groups.AddToGroupAsync(Context.ConnectionId, room.Code);
+
+        if (room.IsTeamGuessWho)
+        {
+            var teamKey = room.GetTeamKeyForPlayerId(playerId);
+            if (!string.IsNullOrWhiteSpace(teamKey))
+            {
+                await Groups.AddToGroupAsync(Context.ConnectionId, $"{room.Code}:{teamKey}");
+            }
+        }
+
         await _turnNotifier.BroadcastAsync(room);
     }
 
-    public async Task SendRoomMessage(string roomCode, string playerId, string text)
+    public async Task SendRoomMessage(string roomCode, string playerId, string text, string scope = "all")
     {
         var room = GetRoomForPlayer(roomCode, playerId);
         if (string.IsNullOrWhiteSpace(text))
@@ -57,10 +67,19 @@ public class GameHub : Hub
         var sender = room.GetPlayerById(playerId)
             ?? throw new HubException("You are not a member of this room.");
 
-        await Clients.Group(room.Code).SendAsync("RoomMessage", new
+        var isTeamScope = room.IsTeamGuessWho &&
+                          string.Equals(scope, "team", StringComparison.OrdinalIgnoreCase);
+        var teamKey = room.IsTeamGuessWho ? GameRoom.GetTeamKeyForSeat(sender.SeatIndex) : null;
+        var targetGroup = isTeamScope && !string.IsNullOrWhiteSpace(teamKey)
+            ? $"{room.Code}:{teamKey}"
+            : room.Code;
+
+        await Clients.Group(targetGroup).SendAsync("RoomMessage", new
         {
             SenderName = sender.Name,
             SenderRole = sender.Role,
+            Scope = isTeamScope ? "team" : "all",
+            TeamKey = teamKey,
             Text = message,
             SentAt = DateTime.UtcNow
         });
@@ -83,15 +102,20 @@ public class GameHub : Hub
                 return null;
             }
 
-            var opponents = r.GetOrderedPlayers()
-                .Where(p => !string.Equals(p.PlayerId, guesser.PlayerId, StringComparison.OrdinalIgnoreCase))
-                .ToList();
+            var opponents = r.GetRivals(guesser);
+            var guesserTeam = r.IsTeamGuessWho ? r.GetTeamKeyForPlayer(guesser) : null;
+            var teamGuessedIds = r.IsTeamGuessWho
+                ? r.GetOrderedPlayers()
+                    .Where(p => string.Equals(r.GetTeamKeyForPlayer(p), guesserTeam, StringComparison.OrdinalIgnoreCase))
+                    .SelectMany(p => p.GuessedTargetPlayerIds)
+                    .ToHashSet(StringComparer.OrdinalIgnoreCase)
+                : guesser.GuessedTargetPlayerIds;
 
             var targetOpponent = !string.IsNullOrWhiteSpace(targetPlayerId)
                 ? opponents.FirstOrDefault(p => string.Equals(p.PlayerId, targetPlayerId, StringComparison.OrdinalIgnoreCase))
-                : opponents.FirstOrDefault(p => !guesser.GuessedTargetPlayerIds.Contains(p.PlayerId));
+                : opponents.FirstOrDefault(p => !teamGuessedIds.Contains(p.PlayerId));
 
-            if (targetOpponent is null || guesser.GuessedTargetPlayerIds.Contains(targetOpponent.PlayerId))
+            if (targetOpponent is null || teamGuessedIds.Contains(targetOpponent.PlayerId))
             {
                 return null;
             }
@@ -129,7 +153,9 @@ public class GameHub : Hub
 
                 bool shouldEndGame = r.IsMysteryDetective
                     ? r.AllPlayersGuessedAllOpponents()
-                    : opponents.All(opp => guesser.GuessedTargetPlayerIds.Contains(opp.PlayerId));
+                    : r.IsTeamGuessWho
+                        ? r.HasTeamGuessedAllRivals(guesserTeam)
+                        : opponents.All(opp => guesser.GuessedTargetPlayerIds.Contains(opp.PlayerId));
 
                 if (shouldEndGame)
                 {
@@ -179,6 +205,7 @@ public class GameHub : Hub
         if (updatedRoom.Status == "GameOver")
         {
             var winner = updatedRoom.GetPlayerById(updatedRoom.WinnerPlayerId);
+            var winningTeamKey = updatedRoom.IsTeamGuessWho ? updatedRoom.GetTeamKeyForPlayer(winner) : null;
             var winningCard = updatedRoom.Board.FirstOrDefault(c =>
                 string.Equals(c.Id, cardId, StringComparison.OrdinalIgnoreCase));
 
@@ -186,7 +213,10 @@ public class GameHub : Hub
             {
                 WinnerPlayerId = updatedRoom.WinnerPlayerId,
                 WinnerRole = updatedRoom.WinnerRole,
-                WinnerName = winner?.Name,
+                WinningTeamKey = winningTeamKey,
+                WinnerName = updatedRoom.IsTeamGuessWho && !string.IsNullOrWhiteSpace(winningTeamKey)
+                    ? GameRoom.GetTeamNameForKey(winningTeamKey)
+                    : winner?.Name,
                 WinningCard = winningCard
             });
         }

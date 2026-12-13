@@ -97,7 +97,28 @@ public class RoomsController : ControllerBase
 
                 return BuildRoomStateResponse(room, role, request.PlayerId);
             },
-            errorMessage: "Only the room host can start once at least 2 players have joined.",
+            errorMessage: "Only the room host can start once the required number of players has joined.",
+            returnBadRequestOnNull: true);
+
+        return await BroadcastTurnStateAfterAsync(code, result);
+    }
+
+    [HttpPost("{code}/switch-team")]
+    public async Task<IActionResult> SwitchTeam(string code, [FromBody] SwitchTeamRequest request)
+    {
+        var result = _executor.ExecuteForPlayer<object>(
+            code,
+            request.PlayerId,
+            (room, role) =>
+            {
+                if (!_roomStore.SwitchTeam(room, request.PlayerId))
+                {
+                    return null;
+                }
+
+                return BuildRoomStateResponse(room, role, request.PlayerId);
+            },
+            errorMessage: "Unable to switch teams right now.",
             returnBadRequestOnNull: true);
 
         return await BroadcastTurnStateAfterAsync(code, result);
@@ -136,9 +157,20 @@ public class RoomsController : ControllerBase
             return Unauthorized("Invalid player.");
         }
 
+        var viewer = room.GetPlayerById(playerId) ?? room.GetPlayerByRole(role);
+        var viewerTeam = room.IsTeamGuessWho ? room.GetTeamKeyForPlayer(viewer) : null;
+
         lock (room.ChatMessages)
         {
-            return Ok(room.ChatMessages.TakeLast(100).ToList());
+            var visible = room.ChatMessages
+                .Where(m =>
+                    !string.Equals(m.Scope, "team", StringComparison.OrdinalIgnoreCase) ||
+                    (!string.IsNullOrWhiteSpace(viewerTeam) &&
+                     string.Equals(m.TeamKey, viewerTeam, StringComparison.OrdinalIgnoreCase)))
+                .TakeLast(100)
+                .ToList();
+
+            return Ok(visible);
         }
     }
 
@@ -162,12 +194,18 @@ public class RoomsController : ControllerBase
                         ? (string.IsNullOrWhiteSpace(room.CreatorName) ? "Player 1" : room.CreatorName)
                         : (string.IsNullOrWhiteSpace(room.JoinerName) ? "Player 2" : room.JoinerName));
 
+                var isTeamScope = room.IsTeamGuessWho &&
+                                  string.Equals(request.Scope, "team", StringComparison.OrdinalIgnoreCase);
+                var teamKey = room.IsTeamGuessWho ? room.GetTeamKeyForPlayer(sender) : null;
+
                 var message = new RoomChatMessage(
                     Id: Guid.NewGuid().ToString("N"),
                     SenderName: senderName,
                     SenderRole: role,
                     Text: text.Length > 300 ? text[..300] : text,
-                    CreatedAt: DateTime.UtcNow);
+                    CreatedAt: DateTime.UtcNow,
+                    Scope: isTeamScope ? "team" : "all",
+                    TeamKey: teamKey);
 
                 lock (room.ChatMessages)
                 {
@@ -411,9 +449,7 @@ public class RoomsController : ControllerBase
                     return null;
                 }
 
-                var opponents = room.GetOrderedPlayers()
-                    .Where(p => !string.Equals(p.PlayerId, actor.PlayerId, StringComparison.OrdinalIgnoreCase))
-                    .ToList();
+                var opponents = room.GetRivals(actor);
 
                 List<RoomPlayerSeat> targetPlayers;
                 if (room.IsMysteryDetective)
@@ -548,23 +584,28 @@ public class RoomsController : ControllerBase
                     return null;
                 }
 
-                var opponents = room.GetOrderedPlayers()
-                    .Where(p => !string.Equals(p.PlayerId, guesser.PlayerId, StringComparison.OrdinalIgnoreCase))
-                    .ToList();
+                var opponents = room.GetRivals(guesser);
+                var guesserTeam = room.IsTeamGuessWho ? room.GetTeamKeyForPlayer(guesser) : null;
+                var teamGuessedIds = room.IsTeamGuessWho
+                    ? room.GetOrderedPlayers()
+                        .Where(p => string.Equals(room.GetTeamKeyForPlayer(p), guesserTeam, StringComparison.OrdinalIgnoreCase))
+                        .SelectMany(p => p.GuessedTargetPlayerIds)
+                        .ToHashSet(StringComparer.OrdinalIgnoreCase)
+                    : guesser.GuessedTargetPlayerIds;
 
                 RoomPlayerSeat? targetOpponent;
                 if (!string.IsNullOrWhiteSpace(request.TargetPlayerId))
                 {
                     targetOpponent = opponents.FirstOrDefault(p =>
                         string.Equals(p.PlayerId, request.TargetPlayerId, StringComparison.OrdinalIgnoreCase));
-                    if (targetOpponent is null || guesser.GuessedTargetPlayerIds.Contains(targetOpponent.PlayerId))
+                    if (targetOpponent is null || teamGuessedIds.Contains(targetOpponent.PlayerId))
                     {
                         return null;
                     }
                 }
                 else
                 {
-                    targetOpponent = opponents.FirstOrDefault(p => !guesser.GuessedTargetPlayerIds.Contains(p.PlayerId));
+                    targetOpponent = opponents.FirstOrDefault(p => !teamGuessedIds.Contains(p.PlayerId));
                     if (targetOpponent is null)
                     {
                         return null;
@@ -603,7 +644,9 @@ public class RoomsController : ControllerBase
 
                     bool shouldEndGame = room.IsMysteryDetective
                         ? room.AllPlayersGuessedAllOpponents()
-                        : opponents.All(opp => guesser.GuessedTargetPlayerIds.Contains(opp.PlayerId));
+                        : room.IsTeamGuessWho
+                            ? room.HasTeamGuessedAllRivals(guesserTeam)
+                            : opponents.All(opp => guesser.GuessedTargetPlayerIds.Contains(opp.PlayerId));
 
                     if (shouldEndGame)
                     {
@@ -660,6 +703,8 @@ public class RoomsController : ControllerBase
                     seat.FlippedCardIds.Remove(request.CardId);
                 else
                     seat.FlippedCardIds.Add(request.CardId);
+
+                room.SyncTeamBoard(seat);
             }
             else if (role == "creator")
             {
@@ -687,7 +732,19 @@ public class RoomsController : ControllerBase
             var seat = room.GetPlayerById(playerId) ?? room.GetPlayerByRole(role);
             if (seat != null)
             {
-                seat.FlippedCardIds.Clear();
+                if (room.IsTeamGuessWho)
+                {
+                    var teamKey = room.GetTeamKeyForPlayer(seat);
+                    foreach (var teammate in room.GetOrderedPlayers().Where(p =>
+                        string.Equals(room.GetTeamKeyForPlayer(p), teamKey, StringComparison.OrdinalIgnoreCase)))
+                    {
+                        teammate.FlippedCardIds.Clear();
+                    }
+                }
+                else
+                {
+                    seat.FlippedCardIds.Clear();
+                }
             }
             else if (role == "creator")
             {
@@ -730,6 +787,7 @@ public class RoomsController : ControllerBase
         var orderedPlayers = room.GetOrderedPlayers();
         var viewer = room.GetPlayerById(viewerPlayerId) ?? room.GetPlayerByRole(role) ?? orderedPlayers.FirstOrDefault();
         var effectiveRole = viewer?.Role ?? role;
+        var viewerTeamKey = room.GetTeamKeyForPlayer(viewer);
 
         var flippedSet = viewer?.FlippedCardIds
             ?? (effectiveRole == "creator" ? room.CreatorFlippedCardIds : room.JoinerFlippedCardIds);
@@ -737,6 +795,12 @@ public class RoomsController : ControllerBase
         var otherPlayers = orderedPlayers
             .Where(p => viewer is null || !string.Equals(p.PlayerId, viewer.PlayerId, StringComparison.OrdinalIgnoreCase))
             .ToList();
+
+        var teammates = room.GetTeammates(viewer);
+        var primaryTeammate = teammates.FirstOrDefault();
+        var teammateTargetCard = primaryTeammate is not null && !string.IsNullOrWhiteSpace(primaryTeammate.TargetCardId)
+            ? room.Board.FirstOrDefault(c => string.Equals(c.Id, primaryTeammate.TargetCardId, StringComparison.OrdinalIgnoreCase))
+            : null;
 
         var primaryOpponent = otherPlayers.FirstOrDefault();
         var opponentFlippedSet = primaryOpponent?.FlippedCardIds
@@ -766,7 +830,10 @@ public class RoomsController : ControllerBase
                                 orderedPlayers.All(p => !string.IsNullOrWhiteSpace(p.TargetCardId));
 
         var opponentTargets = otherPlayers
-            .Where(opp => room.Status == "GameOver" || (viewer != null && viewer.GuessedTargetPlayerIds.Contains(opp.PlayerId)))
+            .Where(opp =>
+                room.Status == "GameOver" ||
+                room.AreTeammates(viewer, opp) ||
+                (viewer != null && viewer.GuessedTargetPlayerIds.Contains(opp.PlayerId)))
             .Where(opp => !string.IsNullOrWhiteSpace(opp.TargetCardId))
             .Select(opp => new
             {
@@ -774,40 +841,56 @@ public class RoomsController : ControllerBase
                 opp.Name,
                 opp.Role,
                 opp.SeatIndex,
+                TeamKey = room.IsTeamGuessWho ? GameRoom.GetTeamKeyForSeat(opp.SeatIndex) : null,
+                TeamName = room.IsTeamGuessWho ? GameRoom.GetTeamNameForKey(GameRoom.GetTeamKeyForSeat(opp.SeatIndex)) : null,
+                IsTeammate = room.AreTeammates(viewer, opp),
                 TargetCard = room.Board.FirstOrDefault(c => string.Equals(c.Id, opp.TargetCardId, StringComparison.OrdinalIgnoreCase))
             })
             .ToList();
 
         var opponentTargetCard =
             opponentTargets.FirstOrDefault(t =>
+                !t.IsTeammate &&
                 !string.IsNullOrWhiteSpace(room.WinnerPlayerId) &&
                 string.Equals(t.PlayerId, room.WinnerPlayerId, StringComparison.OrdinalIgnoreCase))?.TargetCard
             ?? opponentTargets.FirstOrDefault(t =>
+                !t.IsTeammate &&
                 !string.IsNullOrWhiteSpace(room.LastWrongGuessTargetPlayerId) &&
                 string.Equals(t.PlayerId, room.LastWrongGuessTargetPlayerId, StringComparison.OrdinalIgnoreCase))?.TargetCard
+            ?? opponentTargets.FirstOrDefault(t => !t.IsTeammate)?.TargetCard
             ?? opponentTargets.FirstOrDefault()?.TargetCard;
 
         var opponentGuessTargetCard = room.Status == "GameOver" ? myTargetCard : null;
 
         var winnerPlayer = room.GetPlayerById(room.WinnerPlayerId) ?? room.GetPlayerByRole(room.WinnerRole);
-        string? winnerName = winnerPlayer?.Name
-            ?? (room.WinnerRole == "creator"
-                ? room.CreatorName
-                : (room.WinnerRole == "joiner" ? room.JoinerName : null));
+        var winningTeamKey = room.IsTeamGuessWho ? room.GetTeamKeyForPlayer(winnerPlayer) : null;
+        string? winnerName = room.IsTeamGuessWho && !string.IsNullOrWhiteSpace(winningTeamKey)
+            ? GameRoom.GetTeamNameForKey(winningTeamKey)
+            : (winnerPlayer?.Name
+                ?? (room.WinnerRole == "creator"
+                    ? room.CreatorName
+                    : (room.WinnerRole == "joiner" ? room.JoinerName : null)));
 
-        var playersSummary = orderedPlayers.Select(p => new
+        var playersSummary = orderedPlayers.Select(p =>
         {
-            p.PlayerId,
-            p.Name,
-            p.Role,
-            p.SeatIndex,
-            p.IsHost,
-            p.Score,
-            BonusPoints = room.GetBonusPoints(p.PlayerId),
-            HasSelectedTarget = !string.IsNullOrWhiteSpace(p.TargetCardId),
-            OpenCardsCount = Math.Max(0, room.Board.Count - p.FlippedCardIds.Count),
-            GuessedTargetPlayerIds = p.GuessedTargetPlayerIds.ToList(),
-            IsCurrentTurn = string.Equals(room.CurrentTurnPlayerId, p.PlayerId, StringComparison.OrdinalIgnoreCase)
+            var pTeamKey = room.IsTeamGuessWho ? GameRoom.GetTeamKeyForSeat(p.SeatIndex) : null;
+            return new
+            {
+                p.PlayerId,
+                p.Name,
+                p.Role,
+                p.SeatIndex,
+                p.IsHost,
+                TeamKey = pTeamKey,
+                TeamName = room.IsTeamGuessWho ? GameRoom.GetTeamNameForKey(pTeamKey) : null,
+                TeamScore = room.IsTeamGuessWho ? room.GetTeamScore(pTeamKey) : p.Score,
+                p.Score,
+                BonusPoints = room.GetBonusPoints(p.PlayerId),
+                HasSelectedTarget = !string.IsNullOrWhiteSpace(p.TargetCardId),
+                OpenCardsCount = Math.Max(0, room.Board.Count - p.FlippedCardIds.Count),
+                GuessedTargetPlayerIds = p.GuessedTargetPlayerIds.ToList(),
+                IsCurrentTurn = string.Equals(room.CurrentTurnPlayerId, p.PlayerId, StringComparison.OrdinalIgnoreCase)
+            };
         }).ToList();
 
         var seat0 = orderedPlayers.ElementAtOrDefault(0);
@@ -821,6 +904,10 @@ public class RoomsController : ControllerBase
             room.TargetPlayerCount,
             PlayersCount = orderedPlayers.Count,
             Players = playersSummary,
+            ViewerTeamKey = viewerTeamKey,
+            ViewerTeamName = room.IsTeamGuessWho ? GameRoom.GetTeamNameForKey(viewerTeamKey) : null,
+            TeamAScore = room.IsTeamGuessWho ? room.GetTeamScore("teamA") : (int?)null,
+            TeamBScore = room.IsTeamGuessWho ? room.GetTeamScore("teamB") : (int?)null,
             room.Status,
             room.RoundNumber,
             room.RematchCreatorAccepted,
@@ -848,16 +935,19 @@ public class RoomsController : ControllerBase
             PendingQuestionAnswers = room.PendingQuestionAnswers.ToList(),
             room.WinnerRole,
             room.WinnerPlayerId,
+            WinningTeamKey = winningTeamKey,
             WinnerName = winnerName,
             CreatorName = room.CreatorName,
             JoinerName = room.JoinerName,
             Role = effectiveRole,
             PlayerId = viewer?.PlayerId ?? viewerPlayerId,
             MyScore = viewer?.Score ?? 0,
+            MyTeamScore = room.IsTeamGuessWho ? room.GetTeamScore(viewerTeamKey) : (viewer?.Score ?? 0),
             MyBonusPoints = room.GetBonusPoints(viewer?.PlayerId),
             HasSelectedTarget = !string.IsNullOrWhiteSpace(myTargetId),
             BothTargetsSelected = allPlayersSelected,
             MyTargetCard = myTargetCard,
+            TeammateTargetCard = teammateTargetCard,
             OpponentTargetCard = opponentTargetCard,
             OpponentGuessTargetCard = opponentGuessTargetCard,
             RevealedOpponentTargets = opponentTargets,

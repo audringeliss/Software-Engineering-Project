@@ -28,7 +28,9 @@ public sealed record RoomChatMessage(
     string SenderName,
     string SenderRole,
     string Text,
-    DateTime CreatedAt);
+    DateTime CreatedAt,
+    string Scope = "all",
+    string? TeamKey = null);
 
 public sealed record RoomPlayerSummaryResponse(
     string PlayerId,
@@ -41,7 +43,10 @@ public sealed record RoomPlayerSummaryResponse(
     int OpenCardsCount,
     IReadOnlyList<string> GuessedTargetPlayerIds,
     bool IsCurrentTurn,
-    int BonusPoints = 0);
+    int BonusPoints = 0,
+    string? TeamKey = null,
+    string? TeamName = null,
+    int TeamScore = 0);
 
 public sealed record RoomStateResponse(
     string RoomCode,
