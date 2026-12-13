@@ -3998,6 +3998,175 @@ body {
     font-style: italic;
 }
 
+/* Multiplayer / Team / Bonus Scoreboard States */
+.vs-player-card--solved {
+    border-color: rgba(74, 222, 128, 0.5);
+    background: rgba(20, 83, 45, 0.22);
+}
+
+.vs-player-badges {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+}
+
+.vs-solved-badge {
+    font-size: 0.68rem;
+    font-weight: 800;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: #86efac;
+    background: rgba(34, 197, 94, 0.18);
+    border: 1px solid rgba(74, 222, 128, 0.45);
+    padding: 2px 8px;
+    border-radius: 999px;
+}
+
+.team-scores-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 2px;
+}
+
+.answer-modal-backdrop {
+    position: fixed;
+    inset: 0;
+    background-color: rgba(6, 12, 24, 0.72);
+    backdrop-filter: blur(4px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+    z-index: 1200;
+}
+
+.answer-modal {
+    width: 100%;
+    max-width: 480px;
+    margin: 0;
+    padding: 28px 26px;
+    text-align: center;
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+}
+
+.answer-modal__header h2 {
+    margin: 0 0 6px;
+    font-size: 1.5rem;
+}
+
+.answer-modal__header p {
+    margin: 0;
+    opacity: 0.78;
+    font-size: 0.92rem;
+}
+
+.answer-modal__target-card {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+    padding: 16px;
+    border-radius: 12px;
+    background-color: rgba(255, 255, 255, 0.04);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.answer-modal__img {
+    width: 160px;
+    height: 185px;
+    object-fit: cover;
+    border-radius: 10px;
+    display: block;
+    margin: 0 auto;
+    box-shadow: 0 10px 24px rgba(0, 0, 0, 0.45);
+}
+
+.answer-modal__img-placeholder {
+    width: 160px;
+    height: 185px;
+    border-radius: 10px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin: 0 auto;
+    background-color: rgba(255, 255, 255, 0.06);
+    font-weight: 700;
+}
+
+.answer-modal__target-label {
+    font-size: 0.72rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    opacity: 0.65;
+    margin-bottom: 2px;
+}
+
+.answer-modal__target-name {
+    font-size: 1.15rem;
+}
+
+.answer-modal__question-box {
+    padding: 14px 16px;
+    border-radius: 10px;
+    background-color: rgba(15, 28, 48, 0.85);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.answer-modal__question-label {
+    font-size: 0.72rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    opacity: 0.65;
+    margin-bottom: 6px;
+}
+
+.answer-modal__question-text {
+    font-size: 1.2rem;
+    font-weight: 700;
+}
+
+.answer-modal__actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+    margin-top: 4px;
+}
+
+.answer-modal__btn {
+    padding: 12px 18px;
+    border-radius: 8px;
+    border: none;
+    color: #ffffff;
+    font-weight: 700;
+    font-size: 0.95rem;
+    cursor: pointer;
+}
+
+.answer-modal__btn--true {
+    background-color: #1f8f55;
+}
+
+.answer-modal__btn--false {
+    background-color: #c93b3b;
+}
+
+.popup-subnote {
+    margin-top: 4px;
+    opacity: 0.78;
+    font-size: 0.84rem;
+}
+
+.waiting-panel__substatus {
+    margin-top: 6px;
+    font-size: 0.86rem;
+    opacity: 0.78;
+}
+
 .status-message,
 .empty-state {
     width: min(100%, 600px);
@@ -4649,4 +4818,36 @@ body {
     color: #ddd6fe;
     background: rgba(167, 139, 250, 0.18);
     border: 1px solid rgba(167, 139, 250, 0.45);
+}
+
+/* Game Over per-player score & solved indicator */
+.game-over-reveal__meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+}
+
+.game-over-reveal__score {
+    font-size: 0.78rem;
+    font-weight: 800;
+    color: #e2e8f0;
+    background: rgba(15, 23, 42, 0.75);
+    border: 1px solid rgba(148, 163, 184, 0.35);
+    padding: 3px 9px;
+    border-radius: 999px;
+}
+
+.game-over-reveal__bonus {
+    color: #93c5fd;
+    font-weight: 700;
+}
+
+.game-over-reveal__label--solved {
+    color: #86efac;
+    background: rgba(34, 197, 94, 0.18);
+    border: 1px solid rgba(74, 222, 128, 0.45);
+    padding: 2px 8px;
+    border-radius: 999px;
 }

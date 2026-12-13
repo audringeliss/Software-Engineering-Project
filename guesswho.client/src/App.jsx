@@ -168,6 +168,7 @@ function GuessWhoContent() {
     const [answerPopup, setAnswerPopup] = useState(null);
     const [dismissedPromptKey, setDismissedPromptKey] = useState('');
     const [copiedRoomCode, setCopiedRoomCode] = useState(false);
+    const [mySolvedIds, setMySolvedIds] = useState([]);
     const roomStateVersion = useRef(0);
     const latestRoomStateRef = useRef(null);
     const lastRoundNumberRef = useRef(null);
@@ -176,6 +177,7 @@ function GuessWhoContent() {
     const lastSeenBystanderKeyRef = useRef('');
     const prevMyScoreRef = useRef(0);
     const pendingWrongGuessCardRef = useRef(null);
+    const pendingGuessTargetIdRef = useRef('');
 
     const resetForNewRound = (state) => {
         const roundNumber = state?.roundNumber;
@@ -200,11 +202,13 @@ function GuessWhoContent() {
         setCorrectGuessPopup(null);
         setBystanderQuestionPopup(null);
         setDismissedPromptKey('');
+        setMySolvedIds([]);
         prevMyHistoryCountRef.current = 0;
         lastSeenWrongGuessIdRef.current = null;
         lastSeenBystanderKeyRef.current = '';
         prevMyScoreRef.current = 0;
         pendingWrongGuessCardRef.current = null;
+        pendingGuessTargetIdRef.current = '';
         return true;
     };
 
@@ -355,6 +359,26 @@ function GuessWhoContent() {
 
     const closeStatistics = useCallback(() => setShowStatistics(false), []);
 
+    const serverMyGuessedIds =
+        roomState?.myGuessedTargetPlayerIds
+        ?? roomState?.MyGuessedTargetPlayerIds
+        ?? meSeat?.guessedTargetPlayerIds
+        ?? meSeat?.GuessedTargetPlayerIds
+        ?? [];
+
+    const normalizedMyGuessedIds = new Set([
+        ...(Array.isArray(serverMyGuessedIds) ? serverMyGuessedIds : []).map(id => String(id).toLowerCase()),
+        ...mySolvedIds.map(id => String(id).toLowerCase()),
+    ]);
+
+    const isOpponentGuessedByMe = useCallback(
+        (opponent) => {
+            const oid = String(opponent?.playerId ?? opponent?.PlayerId ?? '').toLowerCase();
+            return Boolean(oid) && normalizedMyGuessedIds.has(oid);
+        },
+        [normalizedMyGuessedIds]
+    );
+
     useEffect(() => {
         const availableIds = opponents
             .map(o => String(o?.playerId ?? o?.PlayerId ?? ''))
@@ -368,10 +392,7 @@ function GuessWhoContent() {
             setSelectedQuestionTargetId(availableIds[0]);
         }
 
-        const alreadyGuessed = new Set(
-            (meSeat?.guessedTargetPlayerIds ?? meSeat?.GuessedTargetPlayerIds ?? []).map(id => String(id).toLowerCase())
-        );
-        const unguessed = opponents.find(o => !alreadyGuessed.has(String(o?.playerId ?? o?.PlayerId ?? '').toLowerCase()));
+        const unguessed = opponents.find(o => !isOpponentGuessedByMe(o));
         const nextGuessId = String(unguessed?.playerId ?? unguessed?.PlayerId ?? availableIds[0]);
         const hasGuessTarget = availableIds.some(
             id => id.toLowerCase() === String(selectedGuessTargetId).toLowerCase()
@@ -379,7 +400,7 @@ function GuessWhoContent() {
         if (
             !selectedGuessTargetId ||
             !hasGuessTarget ||
-            alreadyGuessed.has(String(selectedGuessTargetId).toLowerCase())
+            normalizedMyGuessedIds.has(String(selectedGuessTargetId).toLowerCase())
         ) {
             setSelectedGuessTargetId(nextGuessId);
         }
@@ -390,7 +411,17 @@ function GuessWhoContent() {
         if (!peekTargetPlayerId || !hasPeekTarget) {
             setPeekTargetPlayerId(availableIds[0]);
         }
-    }, [players, meSeat, opponents, myPlayerId, selectedQuestionTargetId, selectedGuessTargetId, peekTargetPlayerId]);
+    }, [
+        players,
+        meSeat,
+        opponents,
+        myPlayerId,
+        selectedQuestionTargetId,
+        selectedGuessTargetId,
+        peekTargetPlayerId,
+        isOpponentGuessedByMe,
+        normalizedMyGuessedIds,
+    ]);
 
     useEffect(() => {
         if (!activeRoomSession?.roomCode || !activeRoomSession?.playerId) return;
@@ -447,8 +478,8 @@ function GuessWhoContent() {
         return 'Opponent';
     }, [players, roomState?.creatorName, roomState?.joinerName]);
 
-    const currentMyScore = Number(roomState?.myScore ?? 0);
-    const currentMyBonus = Number(roomState?.myBonusPoints ?? roomState?.MyBonusPoints ?? 0);
+    const currentMyScore = Number(roomState?.myScore ?? meSeat?.score ?? meSeat?.Score ?? 0);
+    const currentMyBonus = Number(roomState?.myBonusPoints ?? roomState?.MyBonusPoints ?? meSeat?.bonusPoints ?? meSeat?.BonusPoints ?? 0);
     useEffect(() => {
         if (!activeRoomSession) {
             prevMyScoreRef.current = 0;
@@ -457,6 +488,15 @@ function GuessWhoContent() {
         }
         if (currentMyScore > prevMyScoreRef.current && roomState?.status === 'Playing') {
             const earnedPoints = currentMyScore - prevMyScoreRef.current;
+            const guessedTarget = pendingGuessTargetIdRef.current || selectedGuessTargetId;
+            if (guessedTarget) {
+                setMySolvedIds(prev => (
+                    prev.some(id => id.toLowerCase() === String(guessedTarget).toLowerCase())
+                        ? prev
+                        : [...prev, String(guessedTarget)]
+                ));
+            }
+            pendingGuessTargetIdRef.current = '';
             setCorrectGuessPopup({
                 id: Date.now(),
                 title: `Correct guess! +${earnedPoints} point${earnedPoints === 1 ? '' : 's'}`,
@@ -466,7 +506,7 @@ function GuessWhoContent() {
             });
         }
         prevMyScoreRef.current = currentMyScore;
-    }, [activeRoomSession, currentMyScore, currentMyBonus, isMysteryDetective, roomState?.status]);
+    }, [activeRoomSession, currentMyScore, currentMyBonus, isMysteryDetective, roomState?.status, selectedGuessTargetId]);
 
     useEffect(() => {
         if (!correctGuessPopup) return;
@@ -483,6 +523,7 @@ function GuessWhoContent() {
 
         if (wrongGuessId === lastSeenWrongGuessIdRef.current) return;
         lastSeenWrongGuessIdRef.current = wrongGuessId;
+        pendingGuessTargetIdRef.current = '';
 
         const role = roomState?.role || activeRoomSession?.role;
         const guesserPlayerId = roomState?.lastWrongGuessByPlayerId ?? roomState?.LastWrongGuessByPlayerId ?? '';
@@ -612,6 +653,7 @@ function GuessWhoContent() {
         lastSeenBystanderKeyRef.current = '';
         prevMyScoreRef.current = 0;
         pendingWrongGuessCardRef.current = null;
+        pendingGuessTargetIdRef.current = '';
         localStorage.setItem(ROOM_SESSION_KEY, JSON.stringify(session));
         setIsConfiguringRoom(false);
         setIsRoomActive(true);
@@ -619,6 +661,7 @@ function GuessWhoContent() {
         setRoomState(membership?.room ?? null);
         setDismissedPromptKey('');
         setCopiedRoomCode(false);
+        setMySolvedIds([]);
         setSelectedCategory('');
         setSelectedQuestionTargetId('');
         setSelectedGuessTargetId('');
@@ -684,6 +727,7 @@ function GuessWhoContent() {
             lastSeenBystanderKeyRef.current = '';
             prevMyScoreRef.current = 0;
             pendingWrongGuessCardRef.current = null;
+            pendingGuessTargetIdRef.current = '';
             localStorage.setItem(ROOM_SESSION_KEY, JSON.stringify(session));
             setIsConfiguringRoom(false);
             setIsRoomActive(true);
@@ -691,6 +735,7 @@ function GuessWhoContent() {
             setRoomState(initialRoom);
             setDismissedPromptKey('');
             setCopiedRoomCode(false);
+            setMySolvedIds([]);
         } catch (err) {
             setGameError(err?.message || 'Could not create room.');
         } finally {
@@ -728,6 +773,7 @@ function GuessWhoContent() {
         lastSeenBystanderKeyRef.current = '';
         prevMyScoreRef.current = 0;
         pendingWrongGuessCardRef.current = null;
+        pendingGuessTargetIdRef.current = '';
         if (!keepSession) {
             localStorage.removeItem(ROOM_SESSION_KEY);
             setRoomSession(null);
@@ -737,6 +783,7 @@ function GuessWhoContent() {
         setRoomState(null);
         setDismissedPromptKey('');
         setCopiedRoomCode(false);
+        setMySolvedIds([]);
         setSelectedCategory('');
         setSelectedQuestionTargetId('');
         setSelectedGuessTargetId('');
@@ -972,8 +1019,13 @@ function GuessWhoContent() {
             return;
         }
 
+        const guessTargetId = selectedGuessTargetId || (opponents.length === 1
+            ? String(opponents[0]?.playerId ?? opponents[0]?.PlayerId ?? '')
+            : '');
+
         setIsSubmitting(true);
         pendingWrongGuessCardRef.current = selectedCard;
+        pendingGuessTargetIdRef.current = guessTargetId;
         try {
             const res = await fetch(`/api/rooms/${encodeURIComponent(activeRoomSession.roomCode)}/guess`, {
                 method: 'POST',
@@ -981,14 +1033,24 @@ function GuessWhoContent() {
                 body: JSON.stringify({
                     playerId: activeRoomSession.playerId,
                     cardId: selectedCard.id,
-                    targetPlayerId: selectedGuessTargetId || null,
+                    targetPlayerId: guessTargetId || null,
                 }),
             });
             if (!res.ok) {
                 pendingWrongGuessCardRef.current = null;
+                pendingGuessTargetIdRef.current = '';
                 throw new Error(await res.text());
             }
             const nextState = await res.json();
+            const prevScore = Number(roomState?.myScore ?? meSeat?.score ?? meSeat?.Score ?? 0);
+            const nextScore = Number(nextState?.myScore ?? 0);
+            if (guessTargetId && (nextScore > prevScore || nextState?.status === 'GameOver')) {
+                setMySolvedIds(prev => (
+                    prev.some(id => id.toLowerCase() === String(guessTargetId).toLowerCase())
+                        ? prev
+                        : [...prev, String(guessTargetId)]
+                ));
+            }
             applyRoomState(nextState);
             setShowGuessModal(false);
 
@@ -1115,10 +1177,8 @@ function GuessWhoContent() {
         iAmTargetedForPending &&
         !alreadyAnsweredPending;
 
-    const myGuessedIds = new Set((meSeat?.guessedTargetPlayerIds ?? meSeat?.GuessedTargetPlayerIds ?? []).map(String));
-    const solvedOpponentCount = opponents.filter(o =>
-        myGuessedIds.has(String(o?.playerId ?? o?.PlayerId ?? ''))
-    ).length;
+    const myGuessedIds = new Set(Array.from(normalizedMyGuessedIds));
+    const solvedOpponentCount = opponents.filter(o => isOpponentGuessedByMe(o)).length;
     const hasRemainingGuessTargets = opponents.length === 0
         ? true
         : solvedOpponentCount < opponents.length;
@@ -1300,10 +1360,7 @@ function GuessWhoContent() {
         ? winnerTeamKey === myTeamKey
         : winnerPlayerId && myPlayerId
             ? String(winnerPlayerId).toLowerCase() === String(myPlayerId).toLowerCase()
-            : Boolean(
-                (roomState?.winnerRole && myRole && roomState.winnerRole === myRole)
-                || (isMysteryDetective && allOpponentsSolved)
-            );
+            : Boolean(roomState?.winnerRole && myRole && roomState.winnerRole === myRole);
     const winnerLabel = (isTeamMode && winnerTeamKey)
         ? getTeamDisplayName(winnerTeamKey)
         : (roomState?.winnerName
@@ -1330,8 +1387,8 @@ function GuessWhoContent() {
     const orderedGameOverPlayers = players.length > 0
         ? players
         : [
-            { playerId: myRole === 'creator' ? myPlayerId : 'opp', name: roomState?.creatorName || 'Player 1', role: 'creator', seatIndex: 0 },
-            { playerId: myRole === 'joiner' ? myPlayerId : 'opp', name: roomState?.joinerName || 'Player 2', role: 'joiner', seatIndex: 1 },
+            { playerId: myRole === 'creator' ? myPlayerId : 'opp', name: roomState?.creatorName || 'Player 1', role: 'creator', seatIndex: 0, score: 0 },
+            { playerId: myRole === 'joiner' ? myPlayerId : 'opp', name: roomState?.joinerName || 'Player 2', role: 'joiner', seatIndex: 1, score: 0 },
         ];
 
     const gameOverReveals = orderedGameOverPlayers.map((p, idx) => {
@@ -1340,7 +1397,10 @@ function GuessWhoContent() {
         const isMe = myPlayerId
             ? pidLower === String(myPlayerId).toLowerCase()
             : (p?.role ?? p?.Role) === myRole;
-        const isGuessedByMe = !isMe && myGuessedIds.has(pid);
+        const isGuessedByMe = !isMe && normalizedMyGuessedIds.has(pidLower);
+        const playerScore = isMe
+            ? (roomState?.myScore ?? p?.score ?? p?.Score ?? 0)
+            : (p?.score ?? p?.Score ?? 0);
 
         const card = isMe
             ? rawMyTarget
@@ -1354,6 +1414,7 @@ function GuessWhoContent() {
             playerName: p?.name ?? p?.Name ?? `Player ${idx + 1}`,
             isMe,
             isGuessedByMe,
+            score: playerScore,
             cardName: card?.name ?? card?.Name ?? 'Unknown',
             cardImage: card?.imageUrl ?? card?.ImageUrl ?? '',
         };
@@ -1381,137 +1442,45 @@ function GuessWhoContent() {
         <div className="game-app">
             {showAnswerTargetPopup && (
                 <div
-                    className="deck-peek-backdrop"
+                    className="answer-modal-backdrop"
                     role="dialog"
                     aria-modal="true"
                     aria-label="Answer the question"
-                    style={{
-                        position: 'fixed',
-                        inset: 0,
-                        backgroundColor: 'rgba(6, 12, 24, 0.72)',
-                        backdropFilter: 'blur(4px)',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        padding: '20px',
-                        zIndex: 1200,
-                    }}
                 >
-                    <div
-                        className="panel"
-                        style={{
-                            width: '100%',
-                            maxWidth: '480px',
-                            margin: 0,
-                            padding: '28px 26px',
-                            textAlign: 'center',
-                            display: 'flex',
-                            flexDirection: 'column',
-                            gap: '18px',
-                        }}
-                    >
-                        <div>
-                            <h2 style={{ margin: '0 0 6px', fontSize: '1.5rem' }}>
-                                Answer the question
-                            </h2>
-                            <p style={{ margin: 0, opacity: 0.78, fontSize: '0.92rem' }}>
+                    <div className="panel answer-modal">
+                        <div className="answer-modal__header">
+                            <h2>Answer the question</h2>
+                            <p>
                                 {pendingAskerName
                                     ? `${pendingAskerName} is waiting for your answer.`
                                     : 'Your opponent is waiting for your answer.'}
                             </p>
                         </div>
 
-                        <div
-                            style={{
-                                display: 'flex',
-                                flexDirection: 'column',
-                                alignItems: 'center',
-                                gap: '12px',
-                                padding: '16px',
-                                borderRadius: '12px',
-                                backgroundColor: 'rgba(255, 255, 255, 0.04)',
-                                border: '1px solid rgba(255, 255, 255, 0.1)',
-                            }}
-                        >
+                        <div className="answer-modal__target-card">
                             {mySecretCardImage ? (
                                 <img
                                     src={mySecretCardImage}
                                     alt={mySecretCardName}
-                                    style={{
-                                        width: '160px',
-                                        height: '185px',
-                                        objectFit: 'cover',
-                                        borderRadius: '10px',
-                                        display: 'block',
-                                        margin: '0 auto',
-                                        boxShadow: '0 10px 24px rgba(0, 0, 0, 0.45)',
-                                    }}
+                                    className="answer-modal__img"
                                 />
                             ) : (
-                                <div
-                                    style={{
-                                        width: '160px',
-                                        height: '185px',
-                                        borderRadius: '10px',
-                                        display: 'flex',
-                                        alignItems: 'center',
-                                        justifyContent: 'center',
-                                        margin: '0 auto',
-                                        backgroundColor: 'rgba(255, 255, 255, 0.06)',
-                                        fontWeight: 700,
-                                    }}
-                                >
-                                    TARGET
-                                </div>
+                                <div className="answer-modal__img-placeholder">TARGET</div>
                             )}
                             <div>
-                                <div
-                                    style={{
-                                        fontSize: '0.72rem',
-                                        letterSpacing: '0.08em',
-                                        textTransform: 'uppercase',
-                                        opacity: 0.65,
-                                        marginBottom: '2px',
-                                    }}
-                                >
-                                    Your Secret Target:
-                                </div>
-                                <strong style={{ fontSize: '1.15rem' }}>{mySecretCardName}</strong>
+                                <div className="answer-modal__target-label">Your Secret Target:</div>
+                                <strong className="answer-modal__target-name">{mySecretCardName}</strong>
                             </div>
                         </div>
 
-                        <div
-                            style={{
-                                padding: '14px 16px',
-                                borderRadius: '10px',
-                                backgroundColor: 'rgba(15, 28, 48, 0.85)',
-                                border: '1px solid rgba(255, 255, 255, 0.08)',
-                            }}
-                        >
-                            <div
-                                style={{
-                                    fontSize: '0.72rem',
-                                    letterSpacing: '0.08em',
-                                    textTransform: 'uppercase',
-                                    opacity: 0.65,
-                                    marginBottom: '6px',
-                                }}
-                            >
-                                Question Received
-                            </div>
-                            <div style={{ fontSize: '1.2rem', fontWeight: 700 }}>
+                        <div className="answer-modal__question-box">
+                            <div className="answer-modal__question-label">Question Received</div>
+                            <div className="answer-modal__question-text">
                                 &ldquo;{pendingQuestionText}&rdquo;
                             </div>
                         </div>
 
-                        <div
-                            style={{
-                                display: 'grid',
-                                gridTemplateColumns: '1fr 1fr',
-                                gap: '12px',
-                                marginTop: '4px',
-                            }}
-                        >
+                        <div className="answer-modal__actions">
                             <button
                                 type="button"
                                 disabled={isSubmitting}
@@ -1519,16 +1488,7 @@ function GuessWhoContent() {
                                     setDismissedPromptKey(activeAnswerPromptKey);
                                     handleAnswerQuestion(true);
                                 }}
-                                style={{
-                                    padding: '12px 18px',
-                                    borderRadius: '8px',
-                                    border: 'none',
-                                    backgroundColor: '#1f8f55',
-                                    color: '#ffffff',
-                                    fontWeight: 700,
-                                    fontSize: '0.95rem',
-                                    cursor: 'pointer',
-                                }}
+                                className="answer-modal__btn answer-modal__btn--true"
                             >
                                 True
                             </button>
@@ -1539,16 +1499,7 @@ function GuessWhoContent() {
                                     setDismissedPromptKey(activeAnswerPromptKey);
                                     handleAnswerQuestion(false);
                                 }}
-                                style={{
-                                    padding: '12px 18px',
-                                    borderRadius: '8px',
-                                    border: 'none',
-                                    backgroundColor: '#c93b3b',
-                                    color: '#ffffff',
-                                    fontWeight: 700,
-                                    fontSize: '0.95rem',
-                                    cursor: 'pointer',
-                                }}
+                                className="answer-modal__btn answer-modal__btn--false"
                             >
                                 False
                             </button>
@@ -1583,7 +1534,7 @@ function GuessWhoContent() {
                                 {bystanderQuestionPopup.askerName} asked {bystanderQuestionPopup.targetName}:
                             </strong>
                             <p>&ldquo;{bystanderQuestionPopup.question}&rdquo;</p>
-                            <p style={{ marginTop: '4px', opacity: 0.78, fontSize: '0.84rem' }}>
+                            <p className="popup-subnote">
                                 Waiting for answer — game will move on shortly.
                             </p>
                         </div>
@@ -1792,7 +1743,7 @@ function GuessWhoContent() {
             {isPlaying ? (
                 <section className="match-hud" aria-label="Match status">
                     {isTeamMode && (typeof teamAScore === 'number' || typeof teamBScore === 'number') && (
-                        <div className="room-waiting__actions" style={{ marginBottom: '2px' }}>
+                        <div className="team-scores-bar">
                             <span className="deck-count-pill">Team A: {teamAScore ?? 0}</span>
                             <span className="deck-count-pill">Team B: {teamBScore ?? 0}</span>
                             {teammateTargetCard && (
@@ -1813,17 +1764,25 @@ function GuessWhoContent() {
                             const popen = player?.openCardsCount ?? player?.OpenCardsCount ?? 0;
                             const isActiveSeat = Boolean(player?.isCurrentTurn ?? player?.IsCurrentTurn);
                             const isMeSeat = myPlayerId && pid.toLowerCase() === String(myPlayerId).toLowerCase();
+                            const isGuessedByMe = !isMeSeat && normalizedMyGuessedIds.has(pid.toLowerCase());
 
                             return (
                                 <div
                                     key={pid}
-                                    className={`vs-player-card ${isActiveSeat ? 'vs-player-card--active' : ''}`}
+                                    className={`vs-player-card ${isActiveSeat ? 'vs-player-card--active' : ''} ${isGuessedByMe ? 'vs-player-card--solved' : ''}`}
                                 >
                                     <div className="vs-player-card__top">
                                         <span className="vs-player-name">
                                             {pname} {isMeSeat ? '(You)' : ''} {pTeam ? `• ${pTeam}` : ''}
                                         </span>
-                                        {isActiveSeat && <span className="vs-turn-indicator">Active Turn</span>}
+                                        <div className="vs-player-badges">
+                                            {isGuessedByMe && (
+                                                <span className="vs-solved-badge" title="You already guessed this player's secret card">
+                                                    Guessed ✓
+                                                </span>
+                                            )}
+                                            {isActiveSeat && <span className="vs-turn-indicator">Active Turn</span>}
+                                        </div>
                                     </div>
                                     <div className="vs-player-meta">
                                         <span className="vs-player-score">
@@ -1925,9 +1884,18 @@ function GuessWhoContent() {
                                     <span className="game-over-reveal__player">
                                         {entry.isMe ? `${entry.playerName} (You)` : entry.playerName}
                                     </span>
-                                    <span className="game-over-reveal__label">
-                                        {statusLabel}
-                                    </span>
+                                    <div className="game-over-reveal__meta">
+                                        <span className="game-over-reveal__score">
+                                            {entry.score} {entry.score === 1 ? 'pt' : 'pts'}
+                                        </span>
+                                        <span
+                                            className={`game-over-reveal__label ${
+                                                entry.isGuessedByMe ? 'game-over-reveal__label--solved' : ''
+                                            }`}
+                                        >
+                                            {statusLabel}
+                                        </span>
+                                    </div>
                                     <div className="game-over-reveal__card">
                                         {entry.cardImage && (
                                             <img
@@ -1947,10 +1915,9 @@ function GuessWhoContent() {
 
                     <div className="game-over-stats-pill">
                         <div className="game-over-stats-pill__item">
-                            <span className="game-over-stats-pill__label">Score</span>
+                            <span className="game-over-stats-pill__label">Your Score</span>
                             <strong className="game-over-stats-pill__value">
                                 {roomState?.myScore ?? meSeat?.score ?? 0}
-                                {currentMyBonus > 0 ? ` (+${currentMyBonus} bonus)` : ''}
                             </strong>
                         </div>
                         <span className="game-over-stats-pill__divider" aria-hidden="true" />
@@ -2119,10 +2086,10 @@ function GuessWhoContent() {
                                         {opponents.map(o => {
                                             const oid = String(o?.playerId ?? o?.PlayerId ?? '');
                                             const oname = o?.name ?? o?.Name ?? 'Opponent';
-                                            const isSolved = myGuessedIds.has(oid);
+                                            const isSolved = isOpponentGuessedByMe(o);
                                             return (
                                                 <option key={oid} value={oid} disabled={isSolved}>
-                                                    {oname} {isSolved ? '(Guessed)' : ''}
+                                                    {oname} {isSolved ? '✓ (Guessed)' : ''}
                                                 </option>
                                             );
                                         })}
@@ -2139,10 +2106,10 @@ function GuessWhoContent() {
                             >
                                 {canMakeGuess
                                     ? opponents.length > 1
-                                        ? `Guess ${selectedGuessTargetName}`
+                                        ? `Guess ${selectedGuessTargetName} (${solvedOpponentCount}/${opponents.length} ✓)`
                                         : 'Make a Final Guess!'
                                     : !hasRemainingGuessTargets
-                                        ? 'All Targets Guessed'
+                                        ? `All Targets Guessed (${solvedOpponentCount}/${opponents.length} ✓)`
                                         : 'Guess Locked'}
                             </button>
                         </div>
@@ -2290,11 +2257,16 @@ function GuessWhoContent() {
                                     : pendingQuestionText && alreadyAnsweredPending
                                         ? `Your answer is recorded. Waiting for other players on "${pendingQuestionText}".`
                                         : pendingQuestionText && isBystanderInMultiPlayerClassic
-                                            ? `${pendingAskerName} asked ${pendingTargetName || 'an opponent'}: "${pendingQuestionText}". Waiting for answer — game will move on shortly.`
+                                            ? `${pendingAskerName} asked ${pendingTargetName || 'an opponent'}: "${pendingQuestionText}".`
                                             : pendingQuestionText
                                                 ? `${pendingTargetName || 'Opponent'} is answering "${pendingQuestionText}".`
                                                 : `${activeTurnName} can ask a question or make a guess now.`}
                             </p>
+                            {pendingQuestionText && isBystanderInMultiPlayerClassic && (
+                                <p className="waiting-panel__substatus">
+                                    Waiting for answer — game will move on shortly.
+                                </p>
+                            )}
                         </section>
                     )}
 
