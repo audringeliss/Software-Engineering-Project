@@ -308,8 +308,8 @@ namespace GuessWho.Server.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
-                    b.Property<int>("Score")
-                        .HasColumnType("INTEGER");
+                    b.Property<double>("Score")
+                        .HasColumnType("REAL");
 
                     b.Property<int>("SeatIndex")
                         .HasColumnType("INTEGER");

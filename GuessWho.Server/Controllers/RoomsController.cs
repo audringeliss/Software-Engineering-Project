@@ -454,10 +454,9 @@ public class RoomsController : ControllerBase
                 List<RoomPlayerSeat> targetPlayers;
                 if (room.IsMysteryDetective)
                 {
-                    var unguessedOpponents = opponents
+                    targetPlayers = opponents
                         .Where(p => !actor.GuessedTargetPlayerIds.Contains(p.PlayerId))
                         .ToList();
-                    targetPlayers = unguessedOpponents.Count > 0 ? unguessedOpponents : opponents;
                 }
                 else
                 {
@@ -546,10 +545,15 @@ public class RoomsController : ControllerBase
 
                 if (allAnswered)
                 {
+                    var previousTurnId = room.CurrentTurnPlayerId;
                     var nextTurnId = room.GetNextTurnPlayerId(askerId ?? room.CurrentTurnPlayerId);
                     room.ClearPendingQuestion();
                     room.SetCurrentTurnPlayer(nextTurnId);
-                    room.TurnDeadlineAt = now.AddSeconds(GameRoom.TurnDurationSeconds);
+
+                    if (!string.Equals(previousTurnId, room.CurrentTurnPlayerId, StringComparison.OrdinalIgnoreCase))
+                    {
+                        room.TurnDeadlineAt = now.AddSeconds(GameRoom.TurnDurationSeconds);
+                    }
                 }
 
                 return BuildRoomStateResponse(room, role, request.PlayerId);
@@ -667,6 +671,11 @@ public class RoomsController : ControllerBase
                 }
                 else
                 {
+                    if (room.IsMysteryDetective)
+                    {
+                        guesser.Score -= GameRoom.MysteryDetectiveWrongGuessPenalty;
+                    }
+
                     var guessedCard = !string.IsNullOrWhiteSpace(request.CardId)
                         ? room.Board.FirstOrDefault(c => string.Equals(c.Id, request.CardId, StringComparison.OrdinalIgnoreCase))
                         : null;
@@ -871,6 +880,13 @@ public class RoomsController : ControllerBase
                     ? room.CreatorName
                     : (room.WinnerRole == "joiner" ? room.JoinerName : null)));
 
+        var playerFlippedCardIds = orderedPlayers
+            .Where(p => !string.IsNullOrWhiteSpace(p.PlayerId))
+            .ToDictionary(
+                p => p.PlayerId,
+                p => p.FlippedCardIds.ToList(),
+                StringComparer.OrdinalIgnoreCase);
+
         var playersSummary = orderedPlayers.Select(p =>
         {
             var pTeamKey = room.IsTeamGuessWho ? GameRoom.GetTeamKeyForSeat(p.SeatIndex) : null;
@@ -888,6 +904,7 @@ public class RoomsController : ControllerBase
                 BonusPoints = room.GetBonusPoints(p.PlayerId),
                 HasSelectedTarget = !string.IsNullOrWhiteSpace(p.TargetCardId),
                 OpenCardsCount = Math.Max(0, room.Board.Count - p.FlippedCardIds.Count),
+                FlippedCardIds = p.FlippedCardIds.ToList(),
                 GuessedTargetPlayerIds = p.GuessedTargetPlayerIds.ToList(),
                 IsCurrentTurn = string.Equals(room.CurrentTurnPlayerId, p.PlayerId, StringComparison.OrdinalIgnoreCase)
             };
@@ -906,8 +923,8 @@ public class RoomsController : ControllerBase
             Players = playersSummary,
             ViewerTeamKey = viewerTeamKey,
             ViewerTeamName = room.IsTeamGuessWho ? GameRoom.GetTeamNameForKey(viewerTeamKey) : null,
-            TeamAScore = room.IsTeamGuessWho ? room.GetTeamScore("teamA") : (int?)null,
-            TeamBScore = room.IsTeamGuessWho ? room.GetTeamScore("teamB") : (int?)null,
+            TeamAScore = room.IsTeamGuessWho ? room.GetTeamScore("teamA") : (double?)null,
+            TeamBScore = room.IsTeamGuessWho ? room.GetTeamScore("teamB") : (double?)null,
             room.Status,
             room.RoundNumber,
             room.RematchCreatorAccepted,
@@ -963,6 +980,7 @@ public class RoomsController : ControllerBase
             CreatorOpenCardsCount = room.Board.Count - (seat0?.FlippedCardIds.Count ?? room.CreatorFlippedCardIds.Count),
             JoinerOpenCardsCount = room.Board.Count - (seat1?.FlippedCardIds.Count ?? room.JoinerFlippedCardIds.Count),
             OpponentFlippedCardIds = opponentFlippedSet,
+            PlayerFlippedCardIds = playerFlippedCardIds,
             room.QuestionHistory
         };
     }

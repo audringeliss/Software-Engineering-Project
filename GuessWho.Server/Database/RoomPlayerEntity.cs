@@ -10,7 +10,7 @@ public sealed class RoomPlayerEntity
     public int SeatIndex { get; set; }
     public bool IsHost { get; set; }
     public string? TargetCardId { get; set; }
-    public int Score { get; set; }
+    public double Score { get; set; }
     public string FlippedCardIdsJson { get; set; } = "[]";
     public string GuessedTargetPlayerIdsJson { get; set; } = "[]";
 

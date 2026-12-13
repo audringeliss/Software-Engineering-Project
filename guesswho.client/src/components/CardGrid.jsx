@@ -23,6 +23,7 @@ export default function CardGrid({
     secretCardId = null,
     initialColumns = 5,
     showColumnSwitcher = true,
+    openCardsCount = null,
 }) {
     const eliminatedSet = useMemo(
         () => new Set((eliminatedCards || []).map(String)),
@@ -59,7 +60,8 @@ export default function CardGrid({
         );
     }
 
-    const openCount = cards.filter(c => !eliminatedSet.has(String(c.id))).length;
+    const computedOpenCount = cards.filter(c => !c.isFlipped && !eliminatedSet.has(String(c.id))).length;
+    const openCount = typeof openCardsCount === 'number' ? openCardsCount : computedOpenCount;
 
     return (
         <section className="card-board" data-cols={columnsPerRow}>

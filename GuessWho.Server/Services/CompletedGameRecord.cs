@@ -7,7 +7,7 @@ public sealed record PlayerRoundSnapshot(
     string Name,
     string Role,
     int SeatIndex,
-    int Score,
+    double Score,
     string? TargetCardId,
     List<string> FlippedCardIds,
     List<string> GuessedTargetPlayerIds);
