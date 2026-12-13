@@ -68,6 +68,39 @@ public sealed class PlayerStatsTests : IDisposable
         Assert.Equal(4, verifyDb.PlayerGameResults.Count());
     }
 
+    [Fact]
+    public async Task FourPlayerMatchRecordsWinOnlyForTheWinner()
+    {
+        var userIds = new List<int>();
+        using (var db = _factory.CreateDbContext())
+        {
+            var users = Enumerable.Range(1, 4)
+                .Select(index => new User { Username = $"player{index}", Email = $"player{index}@example.com" })
+                .ToList();
+            db.Users.AddRange(users);
+            db.SaveChanges();
+            userIds.AddRange(users.Select(user => user.Id));
+        }
+
+        var roomStore = new GameRoomStore(_factory);
+        var room = roomStore.Create("Player1", maxPlayers: 4, userId: userIds[0]);
+        var playerIds = new List<string> { room.CreatorId };
+        for (var index = 1; index < 4; index++)
+        {
+            playerIds.Add(roomStore.Join(room, $"Player{index + 1}", userIds[index])!);
+        }
+
+        CompleteGame(roomStore, room.Code, room.CreatorId, playerIds[2], "animals", 4);
+
+        var service = new PlayerStatsService(_factory);
+        for (var index = 0; index < 4; index++)
+        {
+            var stats = await service.GetForUserAsync(userIds[index], CancellationToken.None);
+            Assert.Equal(1, stats.GamesPlayed);
+            Assert.Equal(index == 2 ? 1 : 0, stats.Wins);
+        }
+    }
+
     private static void CompleteGame(
         GameRoomStore roomStore,
         string roomCode,

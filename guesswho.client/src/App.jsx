@@ -11,6 +11,7 @@ import RoomSetup from './components/RoomSetup';
 import GuessModal from './components/GuessModal';
 import RoomChat from './components/RoomChat';
 import StatisticsPanel from './components/StatisticsPanel';
+import { authFetch, getAuthSession, logoutUser } from './services/authService';
 
 const ROOM_SESSION_KEY = 'guesswhoRoomSession';
 const POPUP_DURATION_MS = 8000;
@@ -142,7 +143,7 @@ function getSavedRoomSession() {
 }
 
 function GuessWhoContent() {
-    const [currentUser, setCurrentUser] = useState(null);
+    const [currentUser, setCurrentUser] = useState(() => getAuthSession()?.username ?? null);
     const [roomSession, setRoomSession] = useState(getSavedRoomSession);
     const [roomState, setRoomState] = useState(null);
     const [isRoomActive, setIsRoomActive] = useState(false);
@@ -701,7 +702,7 @@ function GuessWhoContent() {
         setIsSubmitting(true);
         setGameError('');
         try {
-            const res = await fetch('/api/rooms', {
+            const res = await authFetch('/api/rooms', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
@@ -868,7 +869,7 @@ function GuessWhoContent() {
         setIsLoadingStatistics(true);
         setStatisticsError('');
         try {
-            const response = await fetch('/api/player-stats/me');
+            const response = await authFetch('/api/player-stats/me');
             const data = await response.json().catch(() => ({}));
             if (!response.ok) {
                 if (response.status === 401) {
@@ -1767,6 +1768,7 @@ function GuessWhoContent() {
                             setStatisticsError('');
                             setIsRoomActive(false);
                             setIsConfiguringRoom(false);
+                            logoutUser();
                             setCurrentUser(null);
                         }}
                     >
