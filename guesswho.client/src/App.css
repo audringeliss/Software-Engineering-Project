@@ -1013,126 +1013,277 @@ body {
     gap: 10px;
 }
 
-.vs-scoreboard {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    align-items: stretch;
-    justify-content: center;
-    gap: 12px;
-    background: rgba(15, 24, 39, 0.88);
-    padding: 12px;
-    border-radius: 18px;
-    margin: 0 auto;
+.match-progress {
     width: min(100%, 780px);
+    margin: 0 auto;
+    box-sizing: border-box;
+    padding: 10px 12px 12px;
+    border-radius: 16px;
+    background: rgba(15, 24, 39, 0.88);
     border: 1px solid rgba(146, 170, 214, 0.18);
     box-shadow: 0 12px 30px rgba(0, 0, 0, 0.32);
-    box-sizing: border-box;
 }
 
-.vs-scoreboard--multi {
+.match-progress__summary {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 16px;
+    padding: 0 4px 10px;
+}
+
+.match-progress__stats {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 18px;
+}
+
+.match-progress__stat {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 6px;
+}
+
+.match-progress__stat-label {
+    color: #8b9ab1;
+    font-size: 0.7rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+}
+
+.match-progress__stat strong {
+    color: #f8fafc;
+    font-size: 1rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.match-progress__connection {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 3px 10px;
+    border-radius: 999px;
+    font-size: 0.76rem;
+    font-weight: 700;
+    color: #86efac;
+    background: rgba(34, 197, 94, 0.12);
+}
+
+.match-progress__connection .presence-dot {
+    background: #22c55e;
+}
+
+.match-progress__connection--reconnecting {
+    color: #fcd34d;
+    background: rgba(245, 158, 11, 0.14);
+}
+
+.match-progress__connection--reconnecting .presence-dot {
+    background: #f59e0b;
+    animation: presence-blink 1s steps(2, start) infinite;
+}
+
+.match-progress__connection--offline {
+    color: #fca5a5;
+    background: rgba(239, 68, 68, 0.16);
+}
+
+.match-progress__connection--offline .presence-dot {
+    background: #ef4444;
+}
+
+.match-progress__players {
+    display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    max-width: 780px;
+    gap: 8px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
 }
 
-@media (max-width: 560px) {
-    .vs-scoreboard--multi {
+.match-progress__players--3 {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.match-progress__players--4 {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+@media (max-width: 760px) {
+    .match-progress__players--3,
+    .match-progress__players--4 {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 420px) {
+    .match-progress__players {
         grid-template-columns: 1fr;
     }
 }
 
-.vs-player-card {
+.progress-player {
     display: flex;
     flex-direction: column;
-    justify-content: space-between;
     gap: 6px;
     min-width: 0;
+    padding: 9px 11px;
+    border-radius: 11px;
     text-align: left;
-    padding: 12px 14px;
-    border-radius: 12px;
     background: rgba(8, 15, 28, 0.72);
     border: 1.5px solid rgba(146, 170, 214, 0.14);
-    transition: border-color 0.2s ease, background 0.2s ease, box-shadow 0.2s ease;
+    transition: border-color 0.2s ease, background 0.2s ease, opacity 0.2s ease;
 }
 
-.vs-player-card--active {
+.progress-player--me {
+    border-style: dashed;
+}
+
+.progress-player--active {
     background: rgba(59, 130, 246, 0.16);
     border-color: #3b82f6;
-    box-shadow: 0 0 0 1px rgba(59, 130, 246, 0.35);
-}
-
-.vs-player-card__top {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-}
-
-.vs-player-name {
-    font-size: 1rem;
-    font-weight: 700;
-    color: #f8fafc;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-.vs-player-meta {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-    font-size: 0.84rem;
-    color: #94a3b8;
-}
-
-.vs-player-score {
-    margin-top: 0;
-    display: inline-flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 6px;
-    font-size: 0.85rem;
-    color: #7dd3fc;
-}
-
-.vs-card-count {
-    font-variant-numeric: tabular-nums;
-    color: #cbd5e1;
-}
-
-.vs-turn-indicator {
-    flex-shrink: 0;
-    font-size: 0.68rem;
-    font-weight: 800;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
-    color: #93c5fd;
-    background: rgba(59, 130, 246, 0.22);
-    border: 1px solid rgba(96, 165, 250, 0.4);
-    padding: 2px 8px;
-    border-radius: 999px;
-    margin-top: 0;
-}
-
-.vs-player-card--active {
+    border-style: solid;
     animation: active-seat-glow 2s ease-in-out infinite;
 }
 
-.vs-player-card--answering {
+.progress-player--answering {
     background: rgba(245, 158, 11, 0.12);
     border-color: #f59e0b;
-    box-shadow: 0 0 0 1px rgba(245, 158, 11, 0.35);
+    border-style: solid;
 }
 
-.vs-turn-indicator--answering {
+.progress-player--solved {
+    border-color: rgba(74, 222, 128, 0.5);
+}
+
+.progress-player--away {
+    opacity: 0.6;
+}
+
+@keyframes active-seat-glow {
+    0%, 100% { box-shadow: 0 0 0 1px rgba(59, 130, 246, 0.35); }
+    50% { box-shadow: 0 0 0 1px rgba(59, 130, 246, 0.55), 0 0 16px rgba(59, 130, 246, 0.35); }
+}
+
+.progress-player__top {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+}
+
+.progress-player__name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: #f8fafc;
+    font-size: 0.9rem;
+    font-weight: 700;
+}
+
+.progress-player__you {
+    color: #94a3b8;
+    font-weight: 600;
+}
+
+.presence-dot {
+    flex-shrink: 0;
+    width: 8px;
+    height: 8px;
+    border-radius: 999px;
+    background: #64748b;
+}
+
+.presence-dot--online {
+    background: #22c55e;
+    box-shadow: 0 0 6px rgba(34, 197, 94, 0.7);
+}
+
+.presence-dot--unstable {
+    background: #f59e0b;
+    animation: presence-blink 1s steps(2, start) infinite;
+}
+
+.presence-dot--offline {
+    background: #ef4444;
+}
+
+@keyframes presence-blink {
+    50% { opacity: 0.35; }
+}
+
+.progress-badge {
+    flex-shrink: 0;
+    padding: 1px 7px;
+    border-radius: 999px;
+    font-size: 0.62rem;
+    font-weight: 800;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    border: 1px solid transparent;
+}
+
+.progress-badge--turn {
+    color: #93c5fd;
+    background: rgba(59, 130, 246, 0.22);
+    border-color: rgba(96, 165, 250, 0.4);
+}
+
+.progress-badge--answering {
     color: #fcd34d;
     background: rgba(245, 158, 11, 0.2);
     border-color: rgba(251, 191, 36, 0.45);
 }
 
-@keyframes active-seat-glow {
-    0%, 100% { box-shadow: 0 0 0 1px rgba(59, 130, 246, 0.35); }
-    50% { box-shadow: 0 0 0 1px rgba(59, 130, 246, 0.55), 0 0 18px rgba(59, 130, 246, 0.35); }
+.progress-badge--solved {
+    color: #86efac;
+    background: rgba(34, 197, 94, 0.16);
+    border-color: rgba(74, 222, 128, 0.4);
+}
+
+.progress-player__meter {
+    height: 4px;
+    border-radius: 999px;
+    overflow: hidden;
+    background: rgba(148, 163, 184, 0.16);
+}
+
+.progress-player__meter span {
+    display: block;
+    height: 100%;
+    background: linear-gradient(90deg, #38bdf8, #818cf8);
+    transform-origin: left center;
+    transition: transform 0.4s ease;
+}
+
+.progress-player__meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 10px;
+    color: #94a3b8;
+    font-size: 0.74rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.progress-player__meta strong {
+    color: #e2e8f0;
+}
+
+.progress-player__away-label {
+    color: #fca5a5;
+    font-weight: 700;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .progress-player--active,
+    .presence-dot--unstable,
+    .match-progress__connection--reconnecting .presence-dot {
+        animation: none;
+    }
 }
 
 .turn-status {
@@ -1281,7 +1432,6 @@ body {
 
 @media (prefers-reduced-motion: reduce) {
     .turn-status__pulse,
-    .vs-player-card--active,
     .turn-status--urgent .turn-status__clock strong {
         animation: none;
     }
@@ -4387,38 +4537,7 @@ body {
     font-size: 0.7rem;
 }
 
-.vs-divider {
-    font-size: 1.2rem;
-    font-weight: 900;
-    color: #64748b;
-    font-style: italic;
-}
-
 /* Multiplayer / Team / Bonus Scoreboard States */
-.vs-player-card--solved {
-    border-color: rgba(74, 222, 128, 0.5);
-    background: rgba(20, 83, 45, 0.22);
-}
-
-.vs-player-badges {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    flex-shrink: 0;
-}
-
-.vs-solved-badge {
-    font-size: 0.68rem;
-    font-weight: 800;
-    letter-spacing: 0.05em;
-    text-transform: uppercase;
-    color: #86efac;
-    background: rgba(34, 197, 94, 0.18);
-    border: 1px solid rgba(74, 222, 128, 0.45);
-    padding: 2px 8px;
-    border-radius: 999px;
-}
-
 .team-scores-bar {
     display: flex;
     flex-wrap: wrap;
@@ -5164,14 +5283,6 @@ body {
 }
 
 .room-waiting__roster li.team-b {
-    border-left: 3px solid #fbbf24;
-}
-
-.vs-player-card--team-a {
-    border-left: 3px solid #38bdf8;
-}
-
-.vs-player-card--team-b {
     border-left: 3px solid #fbbf24;
 }
 

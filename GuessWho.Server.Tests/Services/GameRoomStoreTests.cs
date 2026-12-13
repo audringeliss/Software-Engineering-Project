@@ -84,6 +84,23 @@ public sealed class GameRoomStoreTests
     }
 
     [Fact]
+    public void PresenceStatusReflectsHowRecentlyThePlayerWasSeen()
+    {
+        var store = new GameRoomStore(_factory);
+        var room = store.Create("HostPlayer");
+        var guestId = store.Join(room, "GuestPlayer")!;
+        var seenAt = DateTime.UtcNow;
+
+        Assert.Equal("offline", store.GetPresenceStatus(room.Code, guestId, seenAt));
+
+        store.MarkPlayerSeen(room.Code.ToLowerInvariant(), guestId.ToUpperInvariant(), seenAt);
+
+        Assert.Equal("online", store.GetPresenceStatus(room.Code, guestId, seenAt.AddSeconds(4)));
+        Assert.Equal("unstable", store.GetPresenceStatus(room.Code, guestId, seenAt.AddSeconds(10)));
+        Assert.Equal("offline", store.GetPresenceStatus(room.Code, guestId, seenAt.AddSeconds(20)));
+    }
+
+    [Fact]
     public void ReconnectingWithinGracePeriodCancelsPendingDisconnect()
     {
         var store = new GameRoomStore(_factory);

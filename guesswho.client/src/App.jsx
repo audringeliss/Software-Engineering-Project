@@ -12,6 +12,7 @@ import GuessModal from './components/GuessModal';
 import RoomChat from './components/RoomChat';
 import StatisticsPanel from './components/StatisticsPanel';
 import TurnStatusBar from './components/TurnStatusBar';
+import MatchProgressPanel from './components/MatchProgressPanel';
 import { authFetch, getAuthSession, logoutUser } from './services/authService';
 
 const ROOM_SESSION_KEY = 'guesswhoRoomSession';
@@ -150,6 +151,10 @@ function GuessWhoContent() {
     const [clockOffsetMs, setClockOffsetMs] = useState(0);
     const clockOffsetRef = useRef(null);
     const pendingFlipsRef = useRef(new Map());
+    const [pollFailures, setPollFailures] = useState(0);
+    const [lastSyncAt, setLastSyncAt] = useState(null);
+    const [isBrowserOnline, setIsBrowserOnline] = useState(() => navigator.onLine);
+    const pollFailuresRef = useRef(0);
     const roomStateVersion = useRef(0);
     const latestRoomStateRef = useRef(null);
     const lastRoundNumberRef = useRef(null);
@@ -263,6 +268,17 @@ function GuessWhoContent() {
                 )));
         }
     };
+
+    useEffect(() => {
+        const handleOnline = () => setIsBrowserOnline(true);
+        const handleOffline = () => setIsBrowserOnline(false);
+        window.addEventListener('online', handleOnline);
+        window.addEventListener('offline', handleOffline);
+        return () => {
+            window.removeEventListener('online', handleOnline);
+            window.removeEventListener('offline', handleOffline);
+        };
+    }, []);
 
     useEffect(() => {
         if (!currentUser) return;
@@ -454,6 +470,11 @@ function GuessWhoContent() {
                 }
                 if (!res.ok) throw new Error(`HTTP error! status: ${res.status}`);
                 const state = await res.json();
+                if (isActive) {
+                    pollFailuresRef.current = 0;
+                    setPollFailures(0);
+                    setLastSyncAt(Date.now());
+                }
                 if (!isActive || requestedVersion !== roomStateVersion.current) return;
 
                 commitRoomState(state, false);
@@ -461,6 +482,8 @@ function GuessWhoContent() {
             } catch (err) {
                 if (isActive) {
                     console.error('Room state refresh failed:', err);
+                    pollFailuresRef.current += 1;
+                    setPollFailures(pollFailuresRef.current);
                 }
             } finally {
                 if (isActive) {
@@ -1512,6 +1535,51 @@ function GuessWhoContent() {
             { playerId: 'p2', name: roomState?.joinerName || 'Player 2', score: 0, bonusPoints: 0, openCardsCount: roomState?.joinerOpenCardsCount ?? 0, isCurrentTurn: currentTurnRole === 'joiner' },
         ];
 
+    const myConnection = !isBrowserOnline || pollFailures >= 3
+        ? 'offline'
+        : pollFailures > 0
+            ? 'reconnecting'
+            : 'online';
+
+    const pendingAnsweredLower = new Set(Array.from(pendingAnsweredIds).map(id => id.toLowerCase()));
+    const pendingTargetsLower = new Set(effectivePendingTargetIds.map(id => id.toLowerCase()));
+
+    const myLocalOpenCount = safeCards.length > 0
+        ? safeCards.filter(card => !card.isFlipped).length
+        : null;
+
+    const progressEntries = scoreboardPlayers.map((player, idx) => {
+        const id = String(player?.playerId ?? player?.PlayerId ?? idx);
+        const idLower = id.toLowerCase();
+        const isMe = Boolean(myPlayerId) && idLower === String(myPlayerId).toLowerCase();
+
+        return {
+            id,
+            name: player?.name ?? player?.Name ?? `Player ${idx + 1}`,
+            isMe,
+            teamName: isTeamMode ? getTeamDisplayName(player?.teamKey ?? player?.TeamKey) : '',
+            score: player?.score ?? player?.Score ?? 0,
+            bonus: Number(player?.bonusPoints ?? player?.BonusPoints ?? 0),
+            openCount: isMe && myLocalOpenCount !== null
+                ? myLocalOpenCount
+                : Number(player?.openCardsCount ?? player?.OpenCardsCount ?? 0),
+            questionsAsked: Number(player?.questionsAsked ?? player?.QuestionsAsked ?? 0),
+            connectionStatus: isMe
+                ? (myConnection === 'reconnecting' ? 'unstable' : myConnection)
+                : String(player?.connectionStatus ?? player?.ConnectionStatus ?? 'offline').toLowerCase(),
+            isActive: Boolean(player?.isCurrentTurn ?? player?.IsCurrentTurn),
+            isWaitingOnAnswer: Boolean(pendingQuestionText),
+            isAnswering: Boolean(pendingQuestionText) && pendingTargetsLower.has(idLower) && !pendingAnsweredLower.has(idLower),
+            isGuessedByMe: !isMe && normalizedMyGuessedIds.has(idLower),
+        };
+    });
+
+    const questionsAskedCount = Number(
+        roomState?.questionsAskedCount
+        ?? roomState?.QuestionsAskedCount
+        ?? progressEntries.reduce((sum, entry) => sum + entry.questionsAsked, 0)
+    );
+
     const teamAScore = roomState?.teamAScore ?? roomState?.TeamAScore;
     const teamBScore = roomState?.teamBScore ?? roomState?.TeamBScore;
 
@@ -1832,68 +1900,15 @@ function GuessWhoContent() {
                         </div>
                     )}
 
-                    <div className="vs-scoreboard vs-scoreboard--multi">
-                        {scoreboardPlayers.map((player, idx) => {
-                            const pid = String(player?.playerId ?? player?.PlayerId ?? idx);
-                            const pname = player?.name ?? player?.Name ?? `Player ${idx + 1}`;
-                            const pTeam = getTeamDisplayName(player?.teamKey ?? player?.TeamKey);
-                            const pscore = formatScore(player?.score ?? player?.Score ?? 0);
-                            const pbonus = Number(player?.bonusPoints ?? player?.BonusPoints ?? 0);
-                            const popen = player?.openCardsCount ?? player?.OpenCardsCount ?? 0;
-                            const isActiveSeat = Boolean(player?.isCurrentTurn ?? player?.IsCurrentTurn);
-                            const isMeSeat = myPlayerId && pid.toLowerCase() === String(myPlayerId).toLowerCase();
-                            const isGuessedByMe = !isMeSeat && normalizedMyGuessedIds.has(pid.toLowerCase());
-                            const isAnsweringSeat = Boolean(pendingQuestionText) &&
-                                effectivePendingTargetIds.some(id => id.toLowerCase() === pid.toLowerCase()) &&
-                                !Array.from(pendingAnsweredIds).some(id => id.toLowerCase() === pid.toLowerCase());
-
-                            return (
-                                <div
-                                    key={pid}
-                                    className={[
-                                        'vs-player-card',
-                                        isActiveSeat ? 'vs-player-card--active' : '',
-                                        isAnsweringSeat ? 'vs-player-card--answering' : '',
-                                        isGuessedByMe ? 'vs-player-card--solved' : '',
-                                    ].filter(Boolean).join(' ')}
-                                >
-                                    <div className="vs-player-card__top">
-                                        <span className="vs-player-name">
-                                            {pname} {isMeSeat ? '(You)' : ''} {pTeam ? `• ${pTeam}` : ''}
-                                        </span>
-                                        <div className="vs-player-badges">
-                                            {isGuessedByMe && (
-                                                <span className="vs-solved-badge" title="Your team already guessed this opponent's secret card">
-                                                    Guessed ✓
-                                                </span>
-                                            )}
-                                            {isActiveSeat && (
-                                                <span className="vs-turn-indicator">
-                                                    {pendingQuestionText ? 'Waiting' : 'Asking'}
-                                                </span>
-                                            )}
-                                            {isAnsweringSeat && (
-                                                <span className="vs-turn-indicator vs-turn-indicator--answering">
-                                                    Answering
-                                                </span>
-                                            )}
-                                        </div>
-                                    </div>
-                                    <div className="vs-player-meta">
-                                        {!isEveryoneVsEveryone && (
-                                            <span className="vs-player-score">
-                                                Score: <strong>{pscore}</strong>
-                                                {pbonus > 0 && (
-                                                    <span className="bonus-points-badge">+{formatScore(pbonus)} Bonus</span>
-                                                )}
-                                            </span>
-                                        )}
-                                        <span className="vs-card-count">{popen} / {totalCardsCount} open</span>
-                                    </div>
-                                </div>
-                            );
-                        })}
-                    </div>
+                    <MatchProgressPanel
+                        entries={progressEntries}
+                        totalCards={totalCardsCount}
+                        questionsAskedCount={questionsAskedCount}
+                        roundNumber={roomState?.roundNumber ?? 1}
+                        showScores={!isEveryoneVsEveryone}
+                        myConnection={myConnection}
+                        lastSyncAt={lastSyncAt}
+                    />
 
                     <TurnStatusBar
                         deadlineAt={roomState?.turnDeadlineAt}

@@ -41,6 +41,7 @@ public sealed class RoomActionExecutor<TRoom> where TRoom : class
             }
 
             playerFound = true;
+            _roomStore.MarkPlayerSeen(roomCode, playerId, DateTime.UtcNow);
             return mutation(typedRoom, role);
         });
 

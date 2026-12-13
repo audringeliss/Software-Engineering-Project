@@ -18,6 +18,7 @@ public sealed class GameRoomStore
     private readonly ConcurrentDictionary<string, ConnectionMembership> _connectionMemberships = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<PlayerKey, PlayerConnectionState> _playerConnections = new();
     private readonly ConcurrentDictionary<PlayerKey, byte> _forfeitedPlayers = new();
+    private readonly ConcurrentDictionary<PlayerKey, DateTime> _playerLastSeen = new();
     private readonly IDbContextFactory<AppDbContext> _dbContextFactory;
 
     public GameRoomStore(IDbContextFactory<AppDbContext> dbContextFactory)
@@ -28,6 +29,33 @@ public sealed class GameRoomStore
 
     private object GetRoomLock(string code) =>
         _roomLocks.GetOrAdd(code, _ => new object());
+
+    private static PlayerKey CreatePresenceKey(string roomCode, string playerId) =>
+        new(roomCode.Trim().ToUpperInvariant(), playerId.Trim().ToLowerInvariant());
+
+    public void MarkPlayerSeen(string roomCode, string playerId, DateTime seenAtUtc) =>
+        _playerLastSeen[CreatePresenceKey(roomCode, playerId)] = seenAtUtc;
+
+    public DateTime? GetPlayerLastSeen(string roomCode, string playerId) =>
+        _playerLastSeen.TryGetValue(CreatePresenceKey(roomCode, playerId), out var seenAt) ? seenAt : null;
+
+    public static readonly TimeSpan PresenceOnlineWindow = TimeSpan.FromSeconds(5);
+    public static readonly TimeSpan PresenceUnstableWindow = TimeSpan.FromSeconds(15);
+
+    public string GetPresenceStatus(string roomCode, string playerId, DateTime nowUtc)
+    {
+        if (GetPlayerLastSeen(roomCode, playerId) is not DateTime seenAt)
+        {
+            return "offline";
+        }
+
+        var elapsed = nowUtc - seenAt;
+        return elapsed <= PresenceOnlineWindow
+            ? "online"
+            : elapsed <= PresenceUnstableWindow
+                ? "unstable"
+                : "offline";
+    }
 
     public GameRoom Create(
         string creatorName,
@@ -780,6 +808,11 @@ public sealed class GameRoomStore
         foreach (var key in _playerConnections.Keys.Where(key => key.RoomCode == normalizedCode).ToList())
         {
             _playerConnections.TryRemove(key, out _);
+        }
+
+        foreach (var key in _playerLastSeen.Keys.Where(key => key.RoomCode == normalizedCode).ToList())
+        {
+            _playerLastSeen.TryRemove(key, out _);
         }
 
         foreach (var (connectionId, membership) in _connectionMemberships.ToArray())
