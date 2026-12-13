@@ -31,6 +31,20 @@ function getPhaseRank(status) {
     return Object.prototype.hasOwnProperty.call(PHASE_ORDER, status) ? PHASE_ORDER[status] : -1;
 }
 
+function normalizeTeamKey(raw) {
+    const val = String(raw ?? '').trim().toLowerCase();
+    if (val === 'teama' || val === 'a') return 'teamA';
+    if (val === 'teamb' || val === 'b') return 'teamB';
+    return '';
+}
+
+function getTeamDisplayName(teamKey) {
+    const normalized = normalizeTeamKey(teamKey);
+    if (normalized === 'teamA') return 'Team A';
+    if (normalized === 'teamB') return 'Team B';
+    return '';
+}
+
 class ErrorBoundary extends Component {
     constructor(props) {
         super(props);
@@ -271,10 +285,45 @@ function GuessWhoContent() {
         ?? configuredSettings.gameMode
         ?? 'EveryoneVsEveryone';
     const isMysteryDetective = String(gameMode).toLowerCase() === 'mysterydetective';
+    const isTeamMode = String(gameMode).toLowerCase() === 'teamguesswho';
+
     const players = Array.isArray(roomState?.players) ? roomState.players : [];
-    const opponents = players.filter(
-        p => String(p?.playerId ?? p?.PlayerId ?? '').toLowerCase() !== String(myPlayerId).toLowerCase()
+    const meSeat = players.find(
+        p => String(p?.playerId ?? p?.PlayerId ?? '').toLowerCase() === String(myPlayerId).toLowerCase()
     );
+    const myTeamKey = normalizeTeamKey(
+        roomState?.myTeamKey
+        ?? roomState?.MyTeamKey
+        ?? meSeat?.teamKey
+        ?? meSeat?.TeamKey
+        ?? ''
+    );
+    const myTeamLabel = getTeamDisplayName(myTeamKey);
+
+    const teammateSeat = isTeamMode && myTeamKey
+        ? players.find(p => {
+            const pid = String(p?.playerId ?? p?.PlayerId ?? '').toLowerCase();
+            if (pid === String(myPlayerId).toLowerCase()) return false;
+            return normalizeTeamKey(p?.teamKey ?? p?.TeamKey) === myTeamKey;
+        })
+        : null;
+    const teammateName = teammateSeat?.name ?? teammateSeat?.Name ?? roomState?.teammateName ?? roomState?.TeammateName ?? '';
+    const teammateTargetCard =
+        roomState?.teammateTargetCard
+        ?? roomState?.TeammateTargetCard
+        ?? teammateSeat?.targetCard
+        ?? teammateSeat?.TargetCard
+        ?? null;
+
+    const opponents = players.filter(p => {
+        const pid = String(p?.playerId ?? p?.PlayerId ?? '').toLowerCase();
+        if (pid === String(myPlayerId).toLowerCase()) return false;
+        if (isTeamMode && myTeamKey) {
+            const pTeam = normalizeTeamKey(p?.teamKey ?? p?.TeamKey);
+            if (pTeam && pTeam === myTeamKey) return false;
+        }
+        return true;
+    });
     const opponentsLabel = opponents.map(o => o?.name || o?.Name).filter(Boolean).join(', ');
 
     const isQuestionAskedByMe = useCallback((q) => {
@@ -284,6 +333,26 @@ function GuessWhoContent() {
         }
         return (q?.askedByRole || q?.AskedByRole || q?.playerId || q?.PlayerId) === myRole;
     }, [myPlayerId, myRole]);
+
+    const isQuestionVisibleInHistory = useCallback((q) => {
+        if (!isTeamMode || !myTeamKey) return true;
+        const askerId = String(q?.askedByPlayerId ?? q?.AskedByPlayerId ?? '').toLowerCase();
+        const askerRole = String(q?.askedByRole ?? q?.AskedByRole ?? '');
+        const askerSeat = players.find(p =>
+            (askerId && String(p?.playerId ?? p?.PlayerId ?? '').toLowerCase() === askerId) ||
+            (askerRole && (p?.role ?? p?.Role) === askerRole)
+        );
+        const askerTeam = normalizeTeamKey(
+            q?.askedByTeamKey
+            ?? q?.AskedByTeamKey
+            ?? askerSeat?.teamKey
+            ?? askerSeat?.TeamKey
+            ?? ''
+        );
+        if (!askerTeam) return true;
+        return askerTeam === myTeamKey;
+    }, [isTeamMode, myTeamKey, players]);
+
     const closeStatistics = useCallback(() => setShowStatistics(false), []);
 
     useEffect(() => {
@@ -294,10 +363,7 @@ function GuessWhoContent() {
             setSelectedQuestionTargetId(availableIds[0]);
         }
 
-        const me = players.find(
-            p => String(p?.playerId ?? p?.PlayerId ?? '').toLowerCase() === String(myPlayerId).toLowerCase()
-        );
-        const alreadyGuessed = new Set((me?.guessedTargetPlayerIds ?? me?.GuessedTargetPlayerIds ?? []).map(String));
+        const alreadyGuessed = new Set((meSeat?.guessedTargetPlayerIds ?? meSeat?.GuessedTargetPlayerIds ?? []).map(String));
         const unguessed = opponents.find(o => !alreadyGuessed.has(String(o?.playerId ?? o?.PlayerId ?? '')));
         const nextGuessId = String(unguessed?.playerId ?? unguessed?.PlayerId ?? availableIds[0]);
         if (
@@ -311,7 +377,7 @@ function GuessWhoContent() {
         if (!peekTargetPlayerId || !availableIds.includes(peekTargetPlayerId)) {
             setPeekTargetPlayerId(availableIds[0]);
         }
-    }, [players, opponents, myPlayerId, selectedQuestionTargetId, selectedGuessTargetId, peekTargetPlayerId]);
+    }, [players, meSeat, opponents, myPlayerId, selectedQuestionTargetId, selectedGuessTargetId, peekTargetPlayerId]);
 
     useEffect(() => {
         if (!activeRoomSession?.roomCode || !activeRoomSession?.playerId) return;
@@ -553,6 +619,7 @@ function GuessWhoContent() {
 
     const handleConfirmRoomSetup = async ({ playersCount, gameMode: chosenMode }) => {
         if (!currentUser || isSubmitting) return;
+        const effectiveCount = chosenMode === 'TeamGuessWho' ? 4 : playersCount;
         setIsSubmitting(true);
         setGameError('');
         try {
@@ -561,8 +628,8 @@ function GuessWhoContent() {
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
                     playerName: currentUser,
-                    maxPlayers: playersCount,
-                    targetPlayerCount: playersCount,
+                    maxPlayers: effectiveCount,
+                    targetPlayerCount: effectiveCount,
                     gameMode: chosenMode,
                 }),
             });
@@ -578,13 +645,13 @@ function GuessWhoContent() {
             const initialRoom = {
                 ...(data.room ?? data.Room ?? {}),
                 status: (data.room ?? data.Room)?.status ?? 'WaitingForPlayer',
-                maxPlayers: playersCount,
-                targetPlayerCount: playersCount,
+                maxPlayers: effectiveCount,
+                targetPlayerCount: effectiveCount,
                 gameMode: chosenMode,
                 GameMode: chosenMode,
             };
 
-            setConfiguredSettings({ playersCount, gameMode: chosenMode });
+            setConfiguredSettings({ playersCount: effectiveCount, gameMode: chosenMode });
 
             const session = {
                 roomCode,
@@ -609,6 +676,27 @@ function GuessWhoContent() {
             setCopiedRoomCode(false);
         } catch (err) {
             setGameError(err?.message || 'Could not create room.');
+        } finally {
+            setIsSubmitting(false);
+        }
+    };
+
+    const handleSwitchTeam = async (targetTeamKey = '') => {
+        if (!activeRoomSession || isSubmitting) return;
+        setIsSubmitting(true);
+        try {
+            const res = await fetch(`/api/rooms/${encodeURIComponent(activeRoomSession.roomCode)}/switch-team`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    playerId: activeRoomSession.playerId,
+                    ...(targetTeamKey ? { teamKey: targetTeamKey } : {}),
+                }),
+            });
+            if (!res.ok) throw new Error(await res.text());
+            applyRoomState(await res.json());
+        } catch (err) {
+            setGameError(err?.message || 'Could not switch team.');
         } finally {
             setIsSubmitting(false);
         }
@@ -973,7 +1061,7 @@ function GuessWhoContent() {
     const rematchAcceptedCount = players.length > 0
         ? players.filter(p => rematchAcceptedIds.has(String(p?.playerId ?? p?.PlayerId ?? ''))).length
         : ((roomState?.rematchCreatorAccepted ? 1 : 0) + (roomState?.rematchJoinerAccepted ? 1 : 0));
-    const totalPlayersCount = Math.max(players.length, roomState?.playersCount ?? 2);
+    const totalPlayersCount = Math.max(players.length, roomState?.playersCount ?? (isTeamMode ? 4 : 2));
 
     const currentTurnPlayerId = roomState?.currentTurnPlayerId ?? roomState?.CurrentTurnPlayerId ?? '';
     const currentTurnRole = roomState?.currentTurnRole || 'creator';
@@ -1010,9 +1098,6 @@ function GuessWhoContent() {
         iAmTargetedForPending &&
         !alreadyAnsweredPending;
 
-    const meSeat = players.find(
-        p => String(p?.playerId ?? p?.PlayerId ?? '').toLowerCase() === String(myPlayerId).toLowerCase()
-    );
     const myGuessedIds = new Set((meSeat?.guessedTargetPlayerIds ?? meSeat?.GuessedTargetPlayerIds ?? []).map(String));
     const solvedOpponentCount = opponents.filter(o =>
         myGuessedIds.has(String(o?.playerId ?? o?.PlayerId ?? ''))
@@ -1132,7 +1217,8 @@ function GuessWhoContent() {
         : Math.max(0, totalCardsCount - peekOpponentOpenCount);
 
     const rawHistory = Array.isArray(roomState?.questionHistory) ? roomState.questionHistory : [];
-    const myFilteredHistory = rawHistory.filter(isQuestionAskedByMe);
+    const visibleHistory = rawHistory.filter(isQuestionVisibleInHistory);
+    const myFilteredHistory = visibleHistory.filter(isQuestionAskedByMe);
 
     const rawMyTarget =
         roomState?.myTargetCard
@@ -1148,17 +1234,22 @@ function GuessWhoContent() {
         : '';
     const showAnswerTargetPopup = Boolean(activeAnswerPromptKey) && dismissedPromptKey !== activeAnswerPromptKey;
 
+    const winnerTeamKey = normalizeTeamKey(roomState?.winnerTeamKey ?? roomState?.WinnerTeamKey ?? '');
     const winnerPlayerId = roomState?.winnerPlayerId ?? roomState?.WinnerPlayerId ?? '';
-    const didIWin = winnerPlayerId && myPlayerId
-        ? String(winnerPlayerId).toLowerCase() === String(myPlayerId).toLowerCase()
-        : Boolean(
-            (roomState?.winnerRole && myRole && roomState.winnerRole === myRole)
-            || (isMysteryDetective && allOpponentsSolved)
-        );
-    const winnerLabel = roomState?.winnerName
-        || roomState?.WinnerName
-        || getPlayerNameById(winnerPlayerId, roomState?.winnerRole)
-        || (didIWin ? currentUser : 'Opponent');
+    const didIWin = isTeamMode && winnerTeamKey && myTeamKey
+        ? winnerTeamKey === myTeamKey
+        : winnerPlayerId && myPlayerId
+            ? String(winnerPlayerId).toLowerCase() === String(myPlayerId).toLowerCase()
+            : Boolean(
+                (roomState?.winnerRole && myRole && roomState.winnerRole === myRole)
+                || (isMysteryDetective && allOpponentsSolved)
+            );
+    const winnerLabel = (isTeamMode && winnerTeamKey)
+        ? getTeamDisplayName(winnerTeamKey)
+        : (roomState?.winnerName
+            || roomState?.WinnerName
+            || getPlayerNameById(winnerPlayerId, roomState?.winnerRole)
+            || (didIWin ? currentUser : 'Opponent'));
 
     const revealedTargets = Array.isArray(roomState?.revealedOpponentTargets)
         ? roomState.revealedOpponentTargets
@@ -1211,10 +1302,10 @@ function GuessWhoContent() {
     const targetPlayerCount =
         roomState?.targetPlayerCount
         ?? roomState?.TargetPlayerCount
-        ?? configuredSettings.playersCount
+        ?? (isTeamMode ? 4 : configuredSettings.playersCount)
         ?? 2;
     const isHost = Boolean(meSeat?.isHost ?? meSeat?.IsHost ?? myRole === 'creator');
-    const canStartEarly = isHost && players.length >= 2 && players.length < targetPlayerCount;
+    const canStartEarly = !isTeamMode && isHost && players.length >= 2 && players.length < targetPlayerCount;
 
     const scoreboardPlayers = players.length > 0
         ? players
@@ -1222,6 +1313,9 @@ function GuessWhoContent() {
             { playerId: 'p1', name: roomState?.creatorName || 'Player 1', score: 0, bonusPoints: 0, openCardsCount: roomState?.creatorOpenCardsCount ?? 0, isCurrentTurn: currentTurnRole === 'creator' },
             { playerId: 'p2', name: roomState?.joinerName || 'Player 2', score: 0, bonusPoints: 0, openCardsCount: roomState?.joinerOpenCardsCount ?? 0, isCurrentTurn: currentTurnRole === 'joiner' },
         ];
+
+    const teamAScore = roomState?.teamAScore ?? roomState?.TeamAScore;
+    const teamBScore = roomState?.teamBScore ?? roomState?.TeamBScore;
 
     return (
         <div className="game-app">
@@ -1616,7 +1710,7 @@ function GuessWhoContent() {
 
                 <div className="nav-right-group">
                     <span className="profile-badge">
-                        {currentUser}
+                        {currentUser}{isTeamMode && myTeamLabel ? ` (${myTeamLabel})` : ''}
                     </span>
                     <button
                         type="button"
@@ -1637,10 +1731,23 @@ function GuessWhoContent() {
 
             {isPlaying ? (
                 <section className="match-hud" aria-label="Match status">
+                    {isTeamMode && (typeof teamAScore === 'number' || typeof teamBScore === 'number') && (
+                        <div className="room-waiting__actions" style={{ marginBottom: '2px' }}>
+                            <span className="deck-count-pill">Team A: {teamAScore ?? 0}</span>
+                            <span className="deck-count-pill">Team B: {teamBScore ?? 0}</span>
+                            {teammateTargetCard && (
+                                <span className="deck-count-pill">
+                                    Partner ({teammateName || 'Teammate'}) Card: {teammateTargetCard?.name ?? teammateTargetCard?.Name}
+                                </span>
+                            )}
+                        </div>
+                    )}
+
                     <div className="vs-scoreboard vs-scoreboard--multi">
                         {scoreboardPlayers.map((player, idx) => {
                             const pid = String(player?.playerId ?? player?.PlayerId ?? idx);
                             const pname = player?.name ?? player?.Name ?? `Player ${idx + 1}`;
+                            const pTeam = getTeamDisplayName(player?.teamKey ?? player?.TeamKey);
                             const pscore = player?.score ?? player?.Score ?? 0;
                             const pbonus = Number(player?.bonusPoints ?? player?.BonusPoints ?? 0);
                             const popen = player?.openCardsCount ?? player?.OpenCardsCount ?? 0;
@@ -1654,7 +1761,7 @@ function GuessWhoContent() {
                                 >
                                     <div className="vs-player-card__top">
                                         <span className="vs-player-name">
-                                            {pname} {isMeSeat ? '(You)' : ''}
+                                            {pname} {isMeSeat ? '(You)' : ''} {pTeam ? `• ${pTeam}` : ''}
                                         </span>
                                         {isActiveSeat && <span className="vs-turn-indicator">Active Turn</span>}
                                     </div>
@@ -1690,6 +1797,8 @@ function GuessWhoContent() {
                     playerId={activeRoomSession.playerId}
                     playerName={currentUser}
                     myRole={myRole}
+                    isTeamMode={isTeamMode}
+                    teamLabel={myTeamLabel}
                 />
             )}
 
@@ -1708,13 +1817,17 @@ function GuessWhoContent() {
                     </h2>
 
                     <p className="game-over-subtitle">
-                        {isMysteryDetective
+                        {isTeamMode
                             ? (didIWin
-                                ? 'You solved every opponent\'s secret target first!'
-                                : `${winnerLabel} solved every opponent's secret target first.`)
-                            : (didIWin
-                                ? 'You guessed all opponents\' secret characters!'
-                                : `${winnerLabel} guessed all opponents' secret characters.`)}
+                                ? 'Your team guessed the rival secret card first!'
+                                : `${winnerLabel} guessed the rival secret card first.`)
+                            : isMysteryDetective
+                                ? (didIWin
+                                    ? 'You solved every opponent\'s secret target first!'
+                                    : `${winnerLabel} solved every opponent's secret target first.`)
+                                : (didIWin
+                                    ? 'You guessed all opponents\' secret characters!'
+                                    : `${winnerLabel} guessed all opponents' secret characters.`)}
                     </p>
 
                     <div className="game-over-rematch" aria-live="polite">
@@ -1846,11 +1959,16 @@ function GuessWhoContent() {
                     </p>
                     {players.length > 0 && (
                         <ul className="room-waiting__roster">
-                            {players.map((p, idx) => (
-                                <li key={p?.playerId ?? p?.PlayerId ?? idx}>
-                                    {p?.name ?? p?.Name ?? `Player ${idx + 1}`} {(p?.isHost ?? p?.IsHost) ? '(Host)' : ''}
-                                </li>
-                            ))}
+                            {players.map((p, idx) => {
+                                const pTeam = getTeamDisplayName(p?.teamKey ?? p?.TeamKey);
+                                return (
+                                    <li key={p?.playerId ?? p?.PlayerId ?? idx}>
+                                        {p?.name ?? p?.Name ?? `Player ${idx + 1}`}{' '}
+                                        {pTeam ? `• ${pTeam}` : ''}{' '}
+                                        {(p?.isHost ?? p?.IsHost) ? '(Host)' : ''}
+                                    </li>
+                                );
+                            })}
                         </ul>
                     )}
                     <div className="room-waiting__actions">
@@ -1861,6 +1979,16 @@ function GuessWhoContent() {
                         >
                             {copiedRoomCode ? 'Copied!' : 'Copy Code'}
                         </button>
+                        {isTeamMode && (
+                            <button
+                                type="button"
+                                className="reset-board-btn"
+                                disabled={isSubmitting}
+                                onClick={() => handleSwitchTeam()}
+                            >
+                                Switch Team
+                            </button>
+                        )}
                         {canStartEarly && (
                             <button
                                 type="button"
@@ -1900,6 +2028,10 @@ function GuessWhoContent() {
                     selectedCardId={effectiveSelectedTargetId}
                     isLockedIn={hasSelectedTarget || isSubmitting}
                     opponentName={opponentsLabel || 'Opponents'}
+                    isTeamMode={isTeamMode}
+                    teamLabel={myTeamLabel}
+                    teammateName={teammateName}
+                    teammateCard={teammateTargetCard}
                     onSelectCard={(card) => {
                         if (!hasSelectedTarget && !isSubmitting) {
                             setSelectedTargetId(card ? String(card.id) : null);

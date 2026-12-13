@@ -21,6 +21,7 @@ public sealed class GameRoom
     public const int TurnDurationSeconds = 60;
     public const int MinPlayers = 2;
     public const int MaxPlayers = 4;
+    public const int TeamModePlayerCount = 4;
     public const int MysteryDetectiveBonusQuestionThreshold = 4;
     public const int MysteryDetectiveBonusPoints = 1;
 
@@ -32,6 +33,136 @@ public sealed class GameRoom
 
     public bool IsMysteryDetective =>
         string.Equals(GameMode, "MysteryDetective", StringComparison.OrdinalIgnoreCase);
+
+    public bool IsTeamGuessWho =>
+        string.Equals(GameMode, "TeamGuessWho", StringComparison.OrdinalIgnoreCase);
+
+    public static string GetTeamKeyForSeat(int seatIndex) =>
+        seatIndex % 2 == 0 ? "teamA" : "teamB";
+
+    public static string GetTeamNameForKey(string? teamKey) =>
+        string.Equals(teamKey, "teamB", StringComparison.OrdinalIgnoreCase) ? "Team B" : "Team A";
+
+    public string? GetTeamKeyForPlayer(RoomPlayerSeat? player) =>
+        player is null ? null : GetTeamKeyForSeat(player.SeatIndex);
+
+    public string? GetTeamKeyForPlayerId(string? playerId) =>
+        GetTeamKeyForPlayer(GetPlayerById(playerId));
+
+    public bool AreTeammates(RoomPlayerSeat? first, RoomPlayerSeat? second)
+    {
+        if (!IsTeamGuessWho || first is null || second is null)
+        {
+            return false;
+        }
+
+        if (string.Equals(first.PlayerId, second.PlayerId, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        return string.Equals(GetTeamKeyForSeat(first.SeatIndex), GetTeamKeyForSeat(second.SeatIndex), StringComparison.OrdinalIgnoreCase);
+    }
+
+    public List<RoomPlayerSeat> GetTeammates(RoomPlayerSeat? player)
+    {
+        if (!IsTeamGuessWho || player is null)
+        {
+            return new List<RoomPlayerSeat>();
+        }
+
+        var teamKey = GetTeamKeyForSeat(player.SeatIndex);
+        return GetOrderedPlayers()
+            .Where(p => !string.Equals(p.PlayerId, player.PlayerId, StringComparison.OrdinalIgnoreCase) &&
+                        string.Equals(GetTeamKeyForSeat(p.SeatIndex), teamKey, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+    }
+
+    public List<RoomPlayerSeat> GetRivals(RoomPlayerSeat? player)
+    {
+        var ordered = GetOrderedPlayers();
+        if (player is null)
+        {
+            return ordered.ToList();
+        }
+
+        if (IsTeamGuessWho)
+        {
+            var myTeam = GetTeamKeyForSeat(player.SeatIndex);
+            return ordered
+                .Where(p => !string.Equals(GetTeamKeyForSeat(p.SeatIndex), myTeam, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+        }
+
+        return ordered
+            .Where(p => !string.Equals(p.PlayerId, player.PlayerId, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+    }
+
+    public int GetTeamScore(string? teamKey)
+    {
+        if (string.IsNullOrWhiteSpace(teamKey))
+        {
+            return 0;
+        }
+
+        return GetOrderedPlayers()
+            .Where(p => string.Equals(GetTeamKeyForSeat(p.SeatIndex), teamKey, StringComparison.OrdinalIgnoreCase))
+            .Sum(p => p.Score);
+    }
+
+    public bool HasTeamGuessedAllRivals(string? teamKey)
+    {
+        if (string.IsNullOrWhiteSpace(teamKey))
+        {
+            return false;
+        }
+
+        var ordered = GetOrderedPlayers();
+        var teammates = ordered
+            .Where(p => string.Equals(GetTeamKeyForSeat(p.SeatIndex), teamKey, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        var rivals = ordered
+            .Where(p => !string.Equals(GetTeamKeyForSeat(p.SeatIndex), teamKey, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+
+        if (teammates.Count == 0 || rivals.Count == 0)
+        {
+            return false;
+        }
+
+        var combinedGuessed = teammates
+            .SelectMany(t => t.GuessedTargetPlayerIds)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        return rivals.All(r => combinedGuessed.Contains(r.PlayerId));
+    }
+
+    public void SyncTeamBoard(RoomPlayerSeat? actor)
+    {
+        if (!IsTeamGuessWho || actor is null)
+        {
+            return;
+        }
+
+        var teamKey = GetTeamKeyForSeat(actor.SeatIndex);
+        var teamMembers = GetOrderedPlayers()
+            .Where(p => string.Equals(GetTeamKeyForSeat(p.SeatIndex), teamKey, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+
+        var unionFlipped = teamMembers
+            .SelectMany(m => m.FlippedCardIds)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var member in teamMembers)
+        {
+            member.FlippedCardIds.Clear();
+            foreach (var cardId in unionFlipped)
+            {
+                member.FlippedCardIds.Add(cardId);
+            }
+        }
+    }
 
     public List<RoomPlayerSeat> Players { get; } = new();
 
@@ -156,7 +287,7 @@ public sealed class GameRoom
 
         foreach (var player in ordered)
         {
-            var opps = ordered.Where(p => !string.Equals(p.PlayerId, player.PlayerId, StringComparison.OrdinalIgnoreCase));
+            var opps = GetRivals(player);
             if (opps.Any(opp => !player.GuessedTargetPlayerIds.Contains(opp.PlayerId)))
             {
                 return false;
@@ -221,6 +352,26 @@ public sealed class GameRoom
             ordered[i].SeatIndex = i;
             ordered[i].IsHost = i == 0;
             ordered[i].Role = i == 0 ? "creator" : i == 1 ? "joiner" : $"player{i + 1}";
+        }
+
+        if (IsTeamGuessWho)
+        {
+            var teamA = ordered.Where(p => string.Equals(GetTeamKeyForSeat(p.SeatIndex), "teamA", StringComparison.OrdinalIgnoreCase)).ToList();
+            var teamB = ordered.Where(p => string.Equals(GetTeamKeyForSeat(p.SeatIndex), "teamB", StringComparison.OrdinalIgnoreCase)).ToList();
+
+            var teamAFlips = teamA.SelectMany(p => p.FlippedCardIds).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            foreach (var p in teamA)
+            {
+                p.FlippedCardIds.Clear();
+                foreach (var id in teamAFlips) p.FlippedCardIds.Add(id);
+            }
+
+            var teamBFlips = teamB.SelectMany(p => p.FlippedCardIds).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            foreach (var p in teamB)
+            {
+                p.FlippedCardIds.Clear();
+                foreach (var id in teamBFlips) p.FlippedCardIds.Add(id);
+            }
         }
 
         var seat0 = ordered.ElementAtOrDefault(0);
@@ -343,8 +494,6 @@ public sealed class GameRoom
         var nextPlayerId = GetNextTurnPlayerId(CurrentTurnPlayerId ?? GetPlayerByRole(CurrentTurnRole)?.PlayerId);
         SetCurrentTurnPlayer(nextPlayerId);
 
-        // Partial answers in MysteryDetective are already recorded in QuestionHistory when submitted,
-        // so clearing the pending poll preserves all answers collected before the deadline.
         ClearPendingQuestion();
         LastWrongGuessId = null;
         LastWrongGuessByRole = null;

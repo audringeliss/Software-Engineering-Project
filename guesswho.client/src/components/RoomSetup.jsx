@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 const PLAYER_OPTIONS = [
     { count: 2, subtitle: 'Classic 1v1 duel' },
     { count: 3, subtitle: 'Three-way mind games' },
-    { count: 4, subtitle: 'Chaos free-for-all' },
+    { count: 4, subtitle: 'Chaos free-for-all / 2v2' },
 ];
 
 const MODE_OPTIONS = [
@@ -12,6 +12,7 @@ const MODE_OPTIONS = [
         title: 'Everyone vs. Everyone',
         badge: '',
         available: true,
+        requiresFourPlayers: false,
         description:
             'Pick a secret card, ask targeted yes/no questions, earn +1 per hit, and sweep the table.',
     },
@@ -20,16 +21,18 @@ const MODE_OPTIONS = [
         title: 'Mystery Detective',
         badge: 'LIVE',
         available: true,
+        requiresFourPlayers: false,
         description:
             'Interrogate the whole table at once and grab bonus points for fast deductions.',
     },
     {
         id: 'TeamGuessWho',
         title: 'Team Guess Who',
-        badge: 'SOON',
-        available: false,
+        badge: '2V2 LIVE',
+        available: true,
+        requiresFourPlayers: true,
         description:
-            'Pair up with a teammate, share elimination strategy, and out-bluff the rival duo.',
+            'Pair up with a teammate in a 2v2 showdown, coordinate over team chat, and guess rival secret cards.',
     },
 ];
 
@@ -41,13 +44,24 @@ export default function RoomSetup({
     onBack,
     isSubmitting = false,
 }) {
-    const [playersCount, setPlayersCount] = useState(
-        [2, 3, 4].includes(Number(initialPlayersCount)) ? Number(initialPlayersCount) : 2
-    );
-    const [gameMode, setGameMode] = useState(
-        initialGameMode === 'MysteryDetective' ? 'MysteryDetective' : 'EveryoneVsEveryone'
-    );
+    const initialMode = ['MysteryDetective', 'TeamGuessWho'].includes(initialGameMode)
+        ? initialGameMode
+        : 'EveryoneVsEveryone';
+
+    const [gameMode, setGameMode] = useState(initialMode);
+    const [playersCount, setPlayersCount] = useState(() => {
+        if (initialMode === 'TeamGuessWho') return 4;
+        return [2, 3, 4].includes(Number(initialPlayersCount)) ? Number(initialPlayersCount) : 2;
+    });
     const [flashedModeId, setFlashedModeId] = useState('');
+
+    const isTeamMode = gameMode === 'TeamGuessWho';
+
+    useEffect(() => {
+        if (isTeamMode && playersCount !== 4) {
+            setPlayersCount(4);
+        }
+    }, [isTeamMode, playersCount]);
 
     useEffect(() => {
         if (!flashedModeId) return;
@@ -55,18 +69,27 @@ export default function RoomSetup({
         return () => window.clearTimeout(timer);
     }, [flashedModeId]);
 
+    const handleSelectMode = (mode) => {
+        if (!mode.available || isSubmitting) return;
+        setGameMode(mode.id);
+        setFlashedModeId(mode.id);
+        if (mode.requiresFourPlayers) {
+            setPlayersCount(4);
+        }
+    };
+
     const handleRandomMode = () => {
         const liveModes = MODE_OPTIONS.filter((m) => m.available);
         const candidates = liveModes.length > 1 ? liveModes.filter((m) => m.id !== gameMode) : liveModes;
         const picked = candidates[Math.floor(Math.random() * candidates.length)] || liveModes[0];
-        setGameMode(picked.id);
-        setFlashedModeId(picked.id);
+        handleSelectMode(picked);
     };
 
     const handleOpenRoom = () => {
         if (isSubmitting || typeof onConfirmSetup !== 'function') return;
+        const effectiveCount = isTeamMode ? 4 : playersCount;
         onConfirmSetup({
-            playersCount,
+            playersCount: effectiveCount,
             gameMode,
         });
     };
@@ -74,13 +97,21 @@ export default function RoomSetup({
     const activeMode =
         MODE_OPTIONS.find((m) => m.id === gameMode) || MODE_OPTIONS[0];
     const modeLabelForButton =
-        gameMode === 'MysteryDetective' ? 'Mystery Detective' : 'Everyone vs. Everyone';
+        gameMode === 'MysteryDetective'
+            ? 'Mystery Detective'
+            : gameMode === 'TeamGuessWho'
+                ? 'Team Guess Who'
+                : 'Everyone vs. Everyone';
 
-    const seats = Array.from({ length: playersCount }, (_, index) => ({
-        seatCode: `P${index + 1}`,
-        name: index === 0 ? (hostName || 'Player 1') : `Open Seat ${index + 1}`,
-        isHost: index === 0,
-    }));
+    const effectiveSeatsCount = isTeamMode ? 4 : playersCount;
+    const seats = Array.from({ length: effectiveSeatsCount }, (_, index) => {
+        const teamTag = isTeamMode ? (index % 2 === 0 ? ' • Team A' : ' • Team B') : '';
+        return {
+            seatCode: `P${index + 1}`,
+            name: `${index === 0 ? (hostName || 'Player 1') : `Open Seat ${index + 1}`}${teamTag}`,
+            isHost: index === 0,
+        };
+    });
 
     return (
         <section className="panel room-setup room-setup--centered" aria-label="Configure Your Room">
@@ -113,18 +144,19 @@ export default function RoomSetup({
                 <h3 className="room-setup__section-title">1. Number of Players</h3>
                 <div className="room-setup__pills">
                     {PLAYER_OPTIONS.map((opt) => {
-                        const isSelected = playersCount === opt.count;
+                        const isSelected = effectiveSeatsCount === opt.count;
+                        const disabledByTeam = isTeamMode && opt.count !== 4;
                         return (
                             <button
                                 key={opt.count}
                                 type="button"
                                 className={`room-setup__pill ${isSelected ? 'room-setup__pill--active' : ''}`}
                                 onClick={() => setPlayersCount(opt.count)}
-                                disabled={isSubmitting}
+                                disabled={isSubmitting || disabledByTeam}
                             >
                                 <span className="room-setup__pill-count">{opt.count}</span>
                                 <strong>{opt.count} Players</strong>
-                                <small>{opt.subtitle}</small>
+                                <small>{opt.count === 4 && isTeamMode ? '2v2 Team Match (Team A vs Team B)' : opt.subtitle}</small>
                             </button>
                         );
                     })}
@@ -134,13 +166,15 @@ export default function RoomSetup({
                     <div className="room-setup__preview-top">
                         <span>LIVE TABLE PREVIEW</span>
                         <strong>
-                            {gameMode === 'MysteryDetective'
-                                ? `Poll all rivals • ${playersCount - 1} target${playersCount - 1 === 1 ? '' : 's'} each`
-                                : `Guess ${playersCount - 1} secret card${playersCount - 1 === 1 ? '' : 's'} to win`}
+                            {isTeamMode
+                                ? '2v2 Teams (Team A vs. Team B) • Shared team board & teammate card visibility'
+                                : gameMode === 'MysteryDetective'
+                                    ? `Poll all rivals • ${effectiveSeatsCount - 1} target${effectiveSeatsCount - 1 === 1 ? '' : 's'} each`
+                                    : `Guess ${effectiveSeatsCount - 1} secret card${effectiveSeatsCount - 1 === 1 ? '' : 's'} to win`}
                         </strong>
                     </div>
 
-                    <div className={`room-setup__seats room-setup__seats--count-${playersCount}`}>
+                    <div className={`room-setup__seats room-setup__seats--count-${effectiveSeatsCount}`}>
                         {seats.map((seat) => (
                             <div
                                 key={seat.seatCode}
@@ -165,11 +199,7 @@ export default function RoomSetup({
                                 key={mode.id}
                                 type="button"
                                 disabled={!mode.available || isSubmitting}
-                                onClick={() => {
-                                    if (!mode.available) return;
-                                    setGameMode(mode.id);
-                                    setFlashedModeId(mode.id);
-                                }}
+                                onClick={() => handleSelectMode(mode)}
                                 className={`room-setup__mode-card ${
                                     isSelected ? 'room-setup__mode-card--active' : ''
                                 } ${isFlashing ? 'room-setup__mode-card--flash' : ''} ${
@@ -206,7 +236,7 @@ export default function RoomSetup({
                 >
                     {isSubmitting
                         ? 'Opening Room...'
-                        : `Open ${playersCount}-Player ${modeLabelForButton} Room`}
+                        : `Open ${effectiveSeatsCount}-Player ${modeLabelForButton} Room`}
                 </button>
             </div>
         </section>

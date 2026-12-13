@@ -1,5 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
 
+function readTeamKey(player) {
+  const raw = String(player?.teamKey ?? player?.TeamKey ?? "").trim().toLowerCase();
+  if (raw === "teama" || raw === "a") return "teamA";
+  if (raw === "teamb" || raw === "b") return "teamB";
+  return "";
+}
+
 export default function QuestionPanel({
   gameMode = "EveryoneVsEveryone",
   isMyTurn = false,
@@ -39,26 +46,51 @@ export default function QuestionPanel({
 
   const isMysteryDetective =
     String(gameMode).toLowerCase() === "mysterydetective";
+  const isTeamMode =
+    String(gameMode).toLowerCase() === "teamguesswho";
+
+  const meSeat = useMemo(
+    () =>
+      players.find(
+        (p) =>
+          String(p?.playerId ?? p?.PlayerId ?? "").toLowerCase() ===
+          String(myPlayerId ?? "").toLowerCase()
+      ),
+    [players, myPlayerId]
+  );
+
+  const myTeamKey = readTeamKey(meSeat);
 
   const opponents = useMemo(
     () =>
-      players.filter(
-        (p) =>
-          String(p?.playerId ?? p?.PlayerId ?? "").toLowerCase() !==
-            String(myPlayerId ?? "").toLowerCase() &&
-          !guessedTargetPlayerIds.includes(p?.playerId ?? p?.PlayerId)
-      ),
-    [players, myPlayerId, guessedTargetPlayerIds]
+      players.filter((p) => {
+        const pid = String(p?.playerId ?? p?.PlayerId ?? "");
+        if (pid.toLowerCase() === String(myPlayerId ?? "").toLowerCase()) {
+          return false;
+        }
+        if (isTeamMode && myTeamKey) {
+          const pTeam = readTeamKey(p);
+          if (pTeam && pTeam === myTeamKey) return false;
+        }
+        return !guessedTargetPlayerIds.includes(pid);
+      }),
+    [players, myPlayerId, isTeamMode, myTeamKey, guessedTargetPlayerIds]
   );
 
   const allOpponents = useMemo(
     () =>
-      players.filter(
-        (p) =>
-          String(p?.playerId ?? p?.PlayerId ?? "").toLowerCase() !==
-          String(myPlayerId ?? "").toLowerCase()
-      ),
-    [players, myPlayerId]
+      players.filter((p) => {
+        const pid = String(p?.playerId ?? p?.PlayerId ?? "");
+        if (pid.toLowerCase() === String(myPlayerId ?? "").toLowerCase()) {
+          return false;
+        }
+        if (isTeamMode && myTeamKey) {
+          const pTeam = readTeamKey(p);
+          if (pTeam && pTeam === myTeamKey) return false;
+        }
+        return true;
+      }),
+    [players, myPlayerId, isTeamMode, myTeamKey]
   );
 
   const eligibleOpponents = opponents.length > 0 ? opponents : allOpponents;
@@ -159,7 +191,6 @@ export default function QuestionPanel({
     }
   };
 
-  // 1. Active pending question state (waiting for answers or answering)
   if (pendingQuestion) {
     const answeredCount = pendingQuestionAnsweredPlayerIds.length;
     const totalExpected = effectiveTargetIds.length || 1;
@@ -271,7 +302,6 @@ export default function QuestionPanel({
     );
   }
 
-  // 2. Active turn: Ask question
   if (canAskNow) {
     return (
       <section className="panel question-panel active-turn">
@@ -352,7 +382,6 @@ export default function QuestionPanel({
     );
   }
 
-  // 3. Waiting for another player's turn
   const activePlayer = players.find(
     (p) => p?.isCurrentTurn ?? p?.IsCurrentTurn
   );

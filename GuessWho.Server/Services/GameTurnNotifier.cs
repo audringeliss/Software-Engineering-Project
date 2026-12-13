@@ -27,6 +27,8 @@ public sealed class GameTurnNotifier
                 GameMode = room.GameMode,
                 TargetPlayerCount = room.TargetPlayerCount,
                 PlayersCount = orderedPlayers.Count,
+                TeamAScore = room.IsTeamGuessWho ? room.GetTeamScore("teamA") : (int?)null,
+                TeamBScore = room.IsTeamGuessWho ? room.GetTeamScore("teamB") : (int?)null,
                 Status = room.Status,
                 RoundNumber = room.RoundNumber,
                 Category = room.Category,
@@ -46,19 +48,26 @@ public sealed class GameTurnNotifier
                 PendingQuestionAnswers = room.PendingQuestionAnswers.ToList(),
                 WinnerRole = room.WinnerRole,
                 WinnerPlayerId = room.WinnerPlayerId,
-                Players = orderedPlayers.Select(p => new
+                Players = orderedPlayers.Select(p =>
                 {
-                    p.PlayerId,
-                    p.Name,
-                    p.Role,
-                    p.SeatIndex,
-                    p.IsHost,
-                    p.Score,
-                    BonusPoints = room.GetBonusPoints(p.PlayerId),
-                    HasSelectedTarget = !string.IsNullOrWhiteSpace(p.TargetCardId),
-                    OpenCardsCount = Math.Max(0, room.Board.Count - p.FlippedCardIds.Count),
-                    GuessedTargetPlayerIds = p.GuessedTargetPlayerIds.ToList(),
-                    IsCurrentTurn = string.Equals(room.CurrentTurnPlayerId, p.PlayerId, StringComparison.OrdinalIgnoreCase)
+                    var pTeamKey = room.IsTeamGuessWho ? GameRoom.GetTeamKeyForSeat(p.SeatIndex) : null;
+                    return new
+                    {
+                        p.PlayerId,
+                        p.Name,
+                        p.Role,
+                        p.SeatIndex,
+                        p.IsHost,
+                        TeamKey = pTeamKey,
+                        TeamName = room.IsTeamGuessWho ? GameRoom.GetTeamNameForKey(pTeamKey) : null,
+                        TeamScore = room.IsTeamGuessWho ? room.GetTeamScore(pTeamKey) : p.Score,
+                        p.Score,
+                        BonusPoints = room.GetBonusPoints(p.PlayerId),
+                        HasSelectedTarget = !string.IsNullOrWhiteSpace(p.TargetCardId),
+                        OpenCardsCount = Math.Max(0, room.Board.Count - p.FlippedCardIds.Count),
+                        GuessedTargetPlayerIds = p.GuessedTargetPlayerIds.ToList(),
+                        IsCurrentTurn = string.Equals(room.CurrentTurnPlayerId, p.PlayerId, StringComparison.OrdinalIgnoreCase)
+                    };
                 }).ToList()
             },
             cancellationToken);

@@ -25,6 +25,13 @@ public sealed record StartRoomRequest
     public required string PlayerId { get; init; }
 }
 
+public sealed record SwitchTeamRequest
+{
+    [Required]
+    [JsonPropertyName("playerId")]
+    public required string PlayerId { get; init; }
+}
+
 public sealed record JoinRoomRequest
 {
     [JsonPropertyName("code")]
@@ -138,6 +145,9 @@ public sealed record SendRoomChatRequest
     [Required, StringLength(500, MinimumLength = 1)]
     [JsonPropertyName("text")]
     public required string Text { get; init; }
+
+    [JsonPropertyName("scope")]
+    public string Scope { get; init; } = "all";
 }
 
 public sealed record RematchRequest
