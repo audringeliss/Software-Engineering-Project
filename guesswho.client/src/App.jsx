@@ -374,8 +374,15 @@ function GuessWhoContent() {
         ?? meSeat?.GuessedTargetPlayerIds
         ?? [];
 
+    const teamSharedGuessedIds = isTeamMode && myTeamKey
+        ? players
+            .filter(p => normalizeTeamKey(p?.teamKey ?? p?.TeamKey) === myTeamKey)
+            .flatMap(p => p?.guessedTargetPlayerIds ?? p?.GuessedTargetPlayerIds ?? [])
+        : [];
+
     const normalizedMyGuessedIds = new Set([
         ...(Array.isArray(serverMyGuessedIds) ? serverMyGuessedIds : []).map(id => String(id).toLowerCase()),
+        ...(Array.isArray(teamSharedGuessedIds) ? teamSharedGuessedIds : []).map(id => String(id).toLowerCase()),
         ...mySolvedIds.map(id => String(id).toLowerCase()),
     ]);
 
@@ -1348,6 +1355,7 @@ function GuessWhoContent() {
     const rawHistory = Array.isArray(roomState?.questionHistory) ? roomState.questionHistory : [];
     const visibleHistory = rawHistory.filter(isQuestionVisibleInHistory);
     const myFilteredHistory = visibleHistory.filter(isQuestionAskedByMe);
+    const historyForDisplay = isTeamMode ? visibleHistory : myFilteredHistory;
 
     const rawMyTarget =
         roomState?.myTargetCard
@@ -1411,9 +1419,13 @@ function GuessWhoContent() {
         const isMe = myPlayerId
             ? pidLower === String(myPlayerId).toLowerCase()
             : (p?.role ?? p?.Role) === myRole;
+        const pTeam = normalizeTeamKey(p?.teamKey ?? p?.TeamKey);
+        const isMyTeammate = !isMe && isTeamMode && myTeamKey && pTeam === myTeamKey;
 
-        const isGuessedByMe = !isMe && (
-            explicitGuessedIdsFromServer.has(pidLower) || locallyGuessedIds.has(pidLower)
+        const isGuessedByMe = !isMe && !isMyTeammate && (
+            explicitGuessedIdsFromServer.has(pidLower)
+            || locallyGuessedIds.has(pidLower)
+            || (isTeamMode && normalizedMyGuessedIds.has(pidLower))
         );
 
         const playerScore = isMe
@@ -1430,7 +1442,10 @@ function GuessWhoContent() {
         return {
             playerId: pid,
             playerName: p?.name ?? p?.Name ?? `Player ${idx + 1}`,
+            teamKey: pTeam,
+            teamLabel: getTeamDisplayName(pTeam),
             isMe,
+            isMyTeammate,
             isGuessedByMe,
             score: playerScore,
             cardName: card?.name ?? card?.Name ?? 'Unknown',
@@ -1795,7 +1810,7 @@ function GuessWhoContent() {
                                         </span>
                                         <div className="vs-player-badges">
                                             {isGuessedByMe && (
-                                                <span className="vs-solved-badge" title="You already guessed this player's secret card">
+                                                <span className="vs-solved-badge" title="Your team already guessed this opponent's secret card">
                                                     Guessed ✓
                                                 </span>
                                             )}
@@ -1858,8 +1873,8 @@ function GuessWhoContent() {
                     <p className="game-over-subtitle">
                         {isTeamMode
                             ? (didIWin
-                                ? 'Your team guessed the rival secret card first!'
-                                : `${winnerLabel} guessed the rival secret card first.`)
+                                ? 'Your team guessed both rival secret cards first!'
+                                : `${winnerLabel} guessed both rival secret cards first.`)
                             : isMysteryDetective
                                 ? (didIWin
                                     ? 'You solved every opponent\'s secret target first!'
@@ -1882,66 +1897,160 @@ function GuessWhoContent() {
                         </button>
                     </div>
 
-                    <div
-                        className={`game-over-reveals ${gameOverReveals.length > 2 ? 'game-over-reveals--multi' : ''}`}
-                    >
-                        {gameOverReveals.map((entry) => {
-                            const statusLabel = entry.isMe
-                                ? 'Your Secret Character'
-                                : entry.isGuessedByMe
-                                    ? 'Guessed ✓'
-                                    : 'Not Guessed';
-                            const numericScore = Number(entry.score ?? 0);
+                    {isTeamMode ? (
+                        <div className="game-over-teams">
+                            {[
+                                { key: 'teamA', label: 'Team A' },
+                                { key: 'teamB', label: 'Team B' },
+                            ].map((teamCol, colIdx) => {
+                                const members = gameOverReveals.filter((entry, idx) =>
+                                    entry.teamKey
+                                        ? entry.teamKey === teamCol.key
+                                        : (colIdx === 0 ? idx < 2 : idx >= 2)
+                                );
+                                const isMyTeamCol = myTeamKey === teamCol.key;
+                                const isWinnerCol = winnerTeamKey === teamCol.key;
 
-                            return (
-                                <div
-                                    key={entry.playerId}
-                                    className={`game-over-reveal ${
-                                        entry.isMe
-                                            ? 'game-over-reveal--neutral'
-                                            : entry.isGuessedByMe
-                                                ? 'game-over-reveal--guessed'
-                                                : 'game-over-reveal--unguessed'
-                                    }`}
-                                >
-                                    <span className="game-over-reveal__player">
-                                        {entry.isMe ? `${entry.playerName} (You)` : entry.playerName}
-                                    </span>
-                                    <div className="game-over-reveal__meta">
-                                        {!isEveryoneVsEveryone && (
-                                            <span className="game-over-reveal__score">
-                                                {formatScore(entry.score)} {numericScore === 1 ? 'pt' : 'pts'}
+                                return (
+                                    <div
+                                        key={teamCol.key}
+                                        className={`game-over-team-col ${
+                                            isWinnerCol ? 'game-over-team-col--winner' : ''
+                                        } ${isMyTeamCol ? 'game-over-team-col--mine' : ''}`}
+                                    >
+                                        <div className="game-over-team-col__header">
+                                            <h3>
+                                                {teamCol.label}
+                                                {isMyTeamCol ? ' (Your Team)' : ''}
+                                            </h3>
+                                            {isWinnerCol && (
+                                                <span className="game-over-team-col__badge">Winner</span>
+                                            )}
+                                        </div>
+
+                                        <div className="game-over-reveals game-over-reveals--team">
+                                            {members.map((entry) => {
+                                                const statusLabel = entry.isMe
+                                                    ? 'Your Secret Character'
+                                                    : entry.isMyTeammate
+                                                        ? 'Teammate Secret Character'
+                                                        : entry.isGuessedByMe
+                                                            ? 'Guessed ✓'
+                                                            : 'Not Guessed';
+
+                                                return (
+                                                    <div
+                                                        key={entry.playerId}
+                                                        className={`game-over-reveal ${
+                                                            entry.isMe || entry.isMyTeammate
+                                                                ? 'game-over-reveal--neutral'
+                                                                : entry.isGuessedByMe
+                                                                    ? 'game-over-reveal--guessed'
+                                                                    : 'game-over-reveal--unguessed'
+                                                        }`}
+                                                    >
+                                                        <span className="game-over-reveal__player">
+                                                            {entry.isMe ? `${entry.playerName} (You)` : entry.playerName}
+                                                        </span>
+                                                        <div className="game-over-reveal__meta">
+                                                            <span
+                                                                className={`game-over-reveal__label ${
+                                                                    !entry.isMe && !entry.isMyTeammate
+                                                                        ? (entry.isGuessedByMe
+                                                                            ? 'game-over-reveal__label--solved'
+                                                                            : 'game-over-reveal__label--unsolved')
+                                                                        : ''
+                                                                }`}
+                                                            >
+                                                                {statusLabel}
+                                                            </span>
+                                                        </div>
+                                                        <div className="game-over-reveal__card">
+                                                            {entry.cardImage && (
+                                                                <img
+                                                                    src={entry.cardImage}
+                                                                    alt={entry.cardName}
+                                                                    className="game-over-reveal__img"
+                                                                />
+                                                            )}
+                                                            <span className="game-over-reveal__name">
+                                                                {entry.cardName}
+                                                            </span>
+                                                        </div>
+                                                    </div>
+                                                );
+                                            })}
+                                        </div>
+                                    </div>
+                                );
+                            })}
+                        </div>
+                    ) : (
+                        <div
+                            className={`game-over-reveals ${gameOverReveals.length > 2 ? 'game-over-reveals--multi' : ''}`}
+                        >
+                            {gameOverReveals.map((entry) => {
+                                const statusLabel = entry.isMe
+                                    ? 'Your Secret Character'
+                                    : entry.isMyTeammate
+                                        ? 'Teammate Secret Character'
+                                        : entry.isGuessedByMe
+                                            ? 'Guessed ✓'
+                                            : 'Not Guessed';
+                                const numericScore = Number(entry.score ?? 0);
+
+                                return (
+                                    <div
+                                        key={entry.playerId}
+                                        className={`game-over-reveal ${
+                                            entry.isMe || entry.isMyTeammate
+                                                ? 'game-over-reveal--neutral'
+                                                : entry.isGuessedByMe
+                                                    ? 'game-over-reveal--guessed'
+                                                    : 'game-over-reveal--unguessed'
+                                        }`}
+                                    >
+                                        <span className="game-over-reveal__player">
+                                            {entry.isMe ? `${entry.playerName} (You)` : entry.playerName}
+                                        </span>
+                                        <div className="game-over-reveal__meta">
+                                            {!isEveryoneVsEveryone && (
+                                                <span className="game-over-reveal__score">
+                                                    {formatScore(entry.score)} {numericScore === 1 ? 'pt' : 'pts'}
+                                                </span>
+                                            )}
+                                            <span
+                                                className={`game-over-reveal__label ${
+                                                    !entry.isMe && !entry.isMyTeammate
+                                                        ? (entry.isGuessedByMe
+                                                            ? 'game-over-reveal__label--solved'
+                                                            : 'game-over-reveal__label--unsolved')
+                                                        : ''
+                                                }`}
+                                            >
+                                                {statusLabel}
                                             </span>
-                                        )}
-                                        <span
-                                            className={`game-over-reveal__label ${
-                                                !entry.isMe
-                                                    ? (entry.isGuessedByMe ? 'game-over-reveal__label--solved' : 'game-over-reveal__label--unsolved')
-                                                    : ''
-                                            }`}
-                                        >
-                                            {statusLabel}
-                                        </span>
+                                        </div>
+                                        <div className="game-over-reveal__card">
+                                            {entry.cardImage && (
+                                                <img
+                                                    src={entry.cardImage}
+                                                    alt={entry.cardName}
+                                                    className="game-over-reveal__img"
+                                                />
+                                            )}
+                                            <span className="game-over-reveal__name">
+                                                {entry.cardName}
+                                            </span>
+                                        </div>
                                     </div>
-                                    <div className="game-over-reveal__card">
-                                        {entry.cardImage && (
-                                            <img
-                                                src={entry.cardImage}
-                                                alt={entry.cardName}
-                                                className="game-over-reveal__img"
-                                            />
-                                        )}
-                                        <span className="game-over-reveal__name">
-                                            {entry.cardName}
-                                        </span>
-                                    </div>
-                                </div>
-                            );
-                        })}
-                    </div>
+                                );
+                            })}
+                        </div>
+                    )}
 
                     <div className="game-over-stats-pill">
-                        {!isEveryoneVsEveryone && (
+                        {!isEveryoneVsEveryone && !isTeamMode && (
                             <>
                                 <div className="game-over-stats-pill__item">
                                     <span className="game-over-stats-pill__label">Your Score</span>
@@ -1954,7 +2063,7 @@ function GuessWhoContent() {
                         )}
                         <div className="game-over-stats-pill__item">
                             <span className="game-over-stats-pill__label">Questions</span>
-                            <strong className="game-over-stats-pill__value">{myFilteredHistory.length}</strong>
+                            <strong className="game-over-stats-pill__value">{historyForDisplay.length}</strong>
                         </div>
                         <span className="game-over-stats-pill__divider" aria-hidden="true" />
                         <div className="game-over-stats-pill__item">
@@ -2303,7 +2412,7 @@ function GuessWhoContent() {
                     )}
 
                     <QnaHistory
-                        qnaHistory={myFilteredHistory}
+                        qnaHistory={historyForDisplay}
                         players={players}
                         myPlayerId={myPlayerId}
                         gameMode={gameMode}

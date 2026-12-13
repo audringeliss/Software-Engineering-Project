@@ -4838,6 +4838,57 @@ body {
     border: 1px solid rgba(167, 139, 250, 0.45);
 }
 
+.game-over-teams {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1.25rem;
+    margin: 1.25rem 0;
+}
+
+.game-over-team-col {
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 14px;
+    padding: 1rem;
+    background: rgba(255, 255, 255, 0.03);
+}
+
+.game-over-team-col--winner {
+    border-color: rgba(74, 222, 128, 0.65);
+    box-shadow: 0 0 0 1px rgba(74, 222, 128, 0.25);
+}
+
+.game-over-team-col__header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 0.85rem;
+}
+
+.game-over-team-col__header h3 {
+    margin: 0;
+}
+
+.game-over-team-col__badge {
+    font-size: 0.78rem;
+    font-weight: 700;
+    padding: 0.2rem 0.55rem;
+    border-radius: 999px;
+    background: rgba(74, 222, 128, 0.18);
+    color: #86efac;
+}
+
+.game-over-reveals--team {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.75rem;
+}
+
+@media (max-width: 900px) {
+    .game-over-teams {
+        grid-template-columns: 1fr;
+    }
+}
+
 /* Game Over per-player score & solved indicator */
 .game-over-reveal__meta {
     display: flex;
