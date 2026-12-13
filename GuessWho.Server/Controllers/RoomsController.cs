@@ -943,6 +943,7 @@ public class RoomsController : ControllerBase
             room.CurrentTurnRole,
             room.CurrentTurnPlayerId,
             room.TurnDeadlineAt,
+            ServerTime = DateTime.UtcNow,
             room.PendingQuestion,
             room.PendingQuestionAskedByRole,
             room.PendingQuestionAskedByPlayerId,
