@@ -172,8 +172,8 @@ function SecretCardSelector({
                             type="search"
                             value={searchQuery}
                             onChange={(e) => setSearchQuery(e.target.value)}
-                            placeholder={`Filter ${categoryLabel.toLowerCase()} by name...`}
-                            aria-label="Filter cards by name"
+                            placeholder="Filter cards by name..."
+                            aria-label={`Filter ${categoryLabel} by name`}
                             className="secret-search__input"
                         />
                         {searchQuery && (

@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
+const WIDE_LAYOUT_QUERY = '(min-width: 1500px)';
+
 function getInitials(name) {
     const clean = String(name || '').trim();
     if (!clean) return '?';
@@ -39,13 +41,15 @@ export default function RoomChat({
     isTeamMode = false,
     teamLabel = '',
 }) {
-    const [isOpen, setIsOpen] = useState(true);
+    const [isOpen, setIsOpen] = useState(() => window.matchMedia(WIDE_LAYOUT_QUERY).matches);
     const [chatScope, setChatScope] = useState('all');
     const [messages, setMessages] = useState([]);
     const [draft, setDraft] = useState('');
     const [error, setError] = useState('');
     const [isSending, setIsSending] = useState(false);
+    const [seenCount, setSeenCount] = useState(0);
     const messagesEndRef = useRef(null);
+    const hasLoadedRef = useRef(false);
 
     const activeScope = isTeamMode ? chatScope : 'all';
 
@@ -64,7 +68,12 @@ export default function RoomChat({
                 throw new Error(detail ? `HTTP ${res.status}: ${detail}` : `HTTP ${res.status}`);
             }
             const data = await res.json();
-            setMessages(normalizeMessages(data));
+            const normalized = normalizeMessages(data);
+            setMessages(normalized);
+            if (!hasLoadedRef.current) {
+                hasLoadedRef.current = true;
+                setSeenCount(normalized.length);
+            }
             setError('');
         } catch (err) {
             setError(err?.message || 'Could not load chat messages.');
@@ -93,7 +102,8 @@ export default function RoomChat({
 
     useEffect(() => {
         if (isOpen) {
-            messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+            messagesEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+            setSeenCount(messages.length);
         }
     }, [messages, isOpen]);
 
@@ -164,6 +174,10 @@ export default function RoomChat({
         ? messages.filter((m) => activeScope === 'team' ? m.scope === 'team' : m.scope !== 'team')
         : messages;
 
+    const unreadCount = isOpen
+        ? 0
+        : messages.slice(seenCount).filter(msg => !isOutgoingMessage(msg)).length;
+
     return (
         <aside
             className={`room-chat room-chat--messenger ${isOpen ? 'room-chat--open' : 'room-chat--collapsed'}`}
@@ -174,11 +188,17 @@ export default function RoomChat({
                 className="room-chat__header"
                 onClick={() => setIsOpen(prev => !prev)}
                 aria-expanded={isOpen}
+                aria-label={unreadCount > 0 ? `Room chat, ${unreadCount} unread` : undefined}
             >
                 <span className="room-chat__header-left">
                     <span className="room-chat__title">
                         {isTeamMode && teamLabel ? `${teamLabel} Chat` : 'Room Chat'}
                     </span>
+                    {unreadCount > 0 && (
+                        <span className="room-chat__unread" aria-hidden="true">
+                            {unreadCount > 9 ? '9+' : unreadCount}
+                        </span>
+                    )}
                 </span>
                 <span className="room-chat__toggle-icon" aria-hidden="true">
                     {isOpen ? '—' : '▴'}
