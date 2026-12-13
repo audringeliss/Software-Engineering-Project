@@ -1,6 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
-using GuessWho.Server.Controllers;
+using GuessWho.Server.Models;
 using Microsoft.AspNetCore.Mvc.Testing;
 
 namespace GuessWho.Server.Tests.Controllers;
@@ -164,7 +164,7 @@ public sealed class RoomsControllerNegativeTests : IClassFixture<WebApplicationF
         select2Res.EnsureSuccessStatusCode();
 
         // Submit an intentionally incorrect guess -> exercises the incorrect guess branch
-        var guessRes = await client.PostAsJsonAsync($"/api/rooms/{host.RoomCode}/guess", new GuessRequest
+        var guessRes = await client.PostAsJsonAsync($"/api/rooms/{host.RoomCode}/guess", new GuessRoomCardRequest
         {
             PlayerId = host.PlayerId,
             CardId = "non-existent-card-id"

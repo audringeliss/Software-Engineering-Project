@@ -1,5 +1,5 @@
 using System.Net.Http.Json;
-using GuessWho.Server.Controllers;
+using GuessWho.Server.Models;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.AspNetCore.SignalR.Client;
@@ -59,7 +59,7 @@ public sealed class GameHubTests : IClassFixture<WebApplicationFactory<Program>>
         await Assert.ThrowsAsync<HubException>(() =>
             otherConnection.InvokeAsync("JoinRoom", host.RoomCode, otherRoom.PlayerId));
 
-        await hostConnection.InvokeAsync("SendRoomMessage", host.RoomCode, host.PlayerId, "Hello room");
+        await hostConnection.InvokeAsync("SendRoomMessage", host.RoomCode, host.PlayerId, "Hello room", "all");
 
         var received = await Task.WhenAll(
             hostMessages.Task.WaitAsync(TimeSpan.FromSeconds(5)),
@@ -86,9 +86,9 @@ public sealed class GameHubTests : IClassFixture<WebApplicationFactory<Program>>
         await connection.InvokeAsync("JoinRoom", membership.RoomCode, membership.PlayerId);
 
         var emptyException = await Assert.ThrowsAsync<HubException>(() =>
-            connection.InvokeAsync("SendRoomMessage", membership.RoomCode, membership.PlayerId, "  "));
+            connection.InvokeAsync("SendRoomMessage", membership.RoomCode, membership.PlayerId, "  ", "all"));
         var oversizedException = await Assert.ThrowsAsync<HubException>(() =>
-            connection.InvokeAsync("SendRoomMessage", membership.RoomCode, membership.PlayerId, new string('x', 501)));
+            connection.InvokeAsync("SendRoomMessage", membership.RoomCode, membership.PlayerId, new string('x', 501), "all"));
 
         Assert.Contains("empty", emptyException.Message);
         Assert.Contains("500", oversizedException.Message);

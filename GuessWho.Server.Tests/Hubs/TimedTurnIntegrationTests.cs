@@ -1,6 +1,6 @@
 using System.Net.Http.Json;
 using System.Text.Json;
-using GuessWho.Server.Controllers;
+using GuessWho.Server.Models;
 using GuessWho.Server.Services;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.SignalR.Client;
@@ -81,7 +81,7 @@ public sealed class TimedTurnIntegrationTests : IClassFixture<WebApplicationFact
         await using var connection = new HubConnectionBuilder()
             .WithUrl(hubUrl, options => options.HttpMessageHandlerFactory = _ => _factory.Server.CreateHandler())
             .Build();
-        connection.On<JsonElement>("TurnStateUpdated", update =>
+        connection.On<JsonElement>("TurnStateChanged", update =>
         {
             if (update.GetProperty("timedOutRole").ValueKind == JsonValueKind.Null)
             {
@@ -104,7 +104,7 @@ public sealed class TimedTurnIntegrationTests : IClassFixture<WebApplicationFact
             room.TurnDeadlineAt = DateTime.UtcNow.AddSeconds(-1);
             return true;
         });
-        var expiredQuestion = await client.PostAsJsonAsync($"/api/rooms/{creator.RoomCode}/questions", new QuestionRequest
+        var expiredQuestion = await client.PostAsJsonAsync($"/api/rooms/{creator.RoomCode}/questions", new AskRoomQuestionRequest
         {
             PlayerId = creator.PlayerId,
             QuestionText = "Too late?"
@@ -116,7 +116,7 @@ public sealed class TimedTurnIntegrationTests : IClassFixture<WebApplicationFact
         Assert.Equal("joiner", askTimeout.GetProperty("currentTurnRole").GetString());
         Assert.NotEqual(JsonValueKind.Null, askTimeout.GetProperty("turnDeadlineAt").ValueKind);
 
-        var questionResponse = await client.PostAsJsonAsync($"/api/rooms/{creator.RoomCode}/questions", new QuestionRequest
+        var questionResponse = await client.PostAsJsonAsync($"/api/rooms/{creator.RoomCode}/questions", new AskRoomQuestionRequest
         {
             PlayerId = joiner.PlayerId,
             QuestionText = "Is it fluffy?"
@@ -131,7 +131,7 @@ public sealed class TimedTurnIntegrationTests : IClassFixture<WebApplicationFact
             room.TurnDeadlineAt = DateTime.UtcNow.AddSeconds(-1);
             return true;
         });
-        var expiredAnswer = await client.PostAsJsonAsync($"/api/rooms/{creator.RoomCode}/answers", new AnswerRequest
+        var expiredAnswer = await client.PostAsJsonAsync($"/api/rooms/{creator.RoomCode}/answers", new AnswerRoomQuestionRequest
         {
             PlayerId = creator.PlayerId,
             IsTrue = false

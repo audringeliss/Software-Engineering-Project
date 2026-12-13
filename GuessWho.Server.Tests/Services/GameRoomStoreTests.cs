@@ -45,7 +45,7 @@ public sealed class GameRoomStoreTests
 
         Assert.NotNull(joinerId);
         Assert.Equal("GuestPlayer", room.JoinerName);
-        Assert.Equal("WaitingForTarget", room.Status);
+        Assert.Equal("WaitingForCategory", room.Status);
     }
 
     [Fact]
@@ -70,7 +70,7 @@ public sealed class GameRoomStoreTests
         {
             store.ExecuteAtomic(room.Code, r =>
             {
-                r.CreatorFlippedCardIds.Add(Guid.NewGuid().ToString());
+                r.GetPlayerById(r.CreatorId)!.FlippedCardIds.Add(Guid.NewGuid().ToString());
                 return true;
             });
         }));
@@ -79,6 +79,7 @@ public sealed class GameRoomStoreTests
 
         var finalRoom = store.Find(room.Code);
         Assert.NotNull(finalRoom);
+        Assert.Equal(30, finalRoom.GetPlayerById(finalRoom.CreatorId)!.FlippedCardIds.Count);
         Assert.Equal(30, finalRoom.CreatorFlippedCardIds.Count);
     }
 
