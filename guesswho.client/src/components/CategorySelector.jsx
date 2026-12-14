@@ -507,11 +507,11 @@ function CategorySelector({
                         <div className="category-proposal__voters">
                             <span className="category-proposal__voter-group">
                                 Accepted ({acceptedRespondersCount}/{requiredAcceptances}):{' '}
-                                <strong>{acceptedNames.length > 0 ? acceptedNames.join(', ') : 'None yet'}</strong>
+                                <strong>{acceptedNames.length > 0 ? acceptedNames.join(', ') : 'None yet'}.</strong>{' '}
                             </span>
                             <span className="category-proposal__voter-group">
                                 Waiting on ({Math.max(0, requiredAcceptances - acceptedRespondersCount)}/{requiredAcceptances}):{' '}
-                                <strong>{pendingNames.length > 0 ? pendingNames.join(', ') : 'None'}</strong>
+                                <strong>{pendingNames.length > 0 ? pendingNames.join(', ') : 'None'}.</strong>
                             </span>
                         </div>
                     )}
