@@ -274,12 +274,14 @@ export default function Auth({ onLoginSuccess }) {
 
             <button 
                 onClick={handleSwitchMode}
-                style={{ 
-                    width: '100%', 
-                    background: 'transparent', 
-                    border: 'none', 
-                    color: '#60a5fa', 
-                    cursor: 'pointer', 
+                style={{
+                    width: '100%',
+                    minHeight: '44px',
+                    padding: '10px 8px',
+                    background: 'transparent',
+                    border: 'none',
+                    color: '#60a5fa',
+                    cursor: 'pointer',
                     fontSize: '0.9rem',
                     fontWeight: '500',
                     textAlign: 'center'

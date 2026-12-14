@@ -45,7 +45,7 @@ public sealed class GameRoomStoreTests
 
         Assert.NotNull(joinerId);
         Assert.Equal("GuestPlayer", room.JoinerName);
-        Assert.Equal("WaitingForTarget", room.Status);
+        Assert.Equal("WaitingForCategory", room.Status);
     }
 
     [Fact]
@@ -70,7 +70,7 @@ public sealed class GameRoomStoreTests
         {
             store.ExecuteAtomic(room.Code, r =>
             {
-                r.CreatorFlippedCardIds.Add(Guid.NewGuid().ToString());
+                r.GetPlayerById(r.CreatorId)!.FlippedCardIds.Add(Guid.NewGuid().ToString());
                 return true;
             });
         }));
@@ -79,7 +79,25 @@ public sealed class GameRoomStoreTests
 
         var finalRoom = store.Find(room.Code);
         Assert.NotNull(finalRoom);
+        Assert.Equal(30, finalRoom.GetPlayerById(finalRoom.CreatorId)!.FlippedCardIds.Count);
         Assert.Equal(30, finalRoom.CreatorFlippedCardIds.Count);
+    }
+
+    [Fact]
+    public void PresenceStatusReflectsHowRecentlyThePlayerWasSeen()
+    {
+        var store = new GameRoomStore(_factory);
+        var room = store.Create("HostPlayer");
+        var guestId = store.Join(room, "GuestPlayer")!;
+        var seenAt = DateTime.UtcNow;
+
+        Assert.Equal("offline", store.GetPresenceStatus(room.Code, guestId, seenAt));
+
+        store.MarkPlayerSeen(room.Code.ToLowerInvariant(), guestId.ToUpperInvariant(), seenAt);
+
+        Assert.Equal("online", store.GetPresenceStatus(room.Code, guestId, seenAt.AddSeconds(4)));
+        Assert.Equal("unstable", store.GetPresenceStatus(room.Code, guestId, seenAt.AddSeconds(10)));
+        Assert.Equal("offline", store.GetPresenceStatus(room.Code, guestId, seenAt.AddSeconds(20)));
     }
 
     [Fact]

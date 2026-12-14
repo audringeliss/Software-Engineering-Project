@@ -6,7 +6,9 @@ using GuessWho.Server.Models;
 using System.ComponentModel.DataAnnotations;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authentication;
-using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Authentication.BearerToken;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.Extensions.Options;
 
 namespace GuessWho.Server.Controllers;
 
@@ -15,11 +17,18 @@ namespace GuessWho.Server.Controllers;
 public class AuthController : ControllerBase
 {
     private readonly AppDbContext _context;
+    private readonly IOptionsMonitor<BearerTokenOptions> _bearerTokenOptions;
+    private readonly TimeProvider _timeProvider;
     private readonly PasswordHasher<User> _passwordHasher = new();
 
-    public AuthController(AppDbContext context)
+    public AuthController(
+        AppDbContext context,
+        IOptionsMonitor<BearerTokenOptions> bearerTokenOptions,
+        TimeProvider? timeProvider = null)
     {
         _context = context;
+        _bearerTokenOptions = bearerTokenOptions;
+        _timeProvider = timeProvider ?? TimeProvider.System;
     }
 
     [HttpPost("register")]
@@ -72,12 +81,21 @@ public class AuthController : ControllerBase
             new Claim(ClaimTypes.NameIdentifier, user.Id.ToString()),
             new Claim(ClaimTypes.Name, user.Username)
         };
-        await HttpContext.SignInAsync(
-            CookieAuthenticationDefaults.AuthenticationScheme,
-            new ClaimsPrincipal(new ClaimsIdentity(claims, CookieAuthenticationDefaults.AuthenticationScheme)));
+        var principal = new ClaimsPrincipal(new ClaimsIdentity(claims, BearerTokenDefaults.AuthenticationScheme));
+        var options = _bearerTokenOptions.Get(BearerTokenDefaults.AuthenticationScheme);
+        var properties = new AuthenticationProperties
+        {
+            ExpiresUtc = _timeProvider.GetUtcNow() + options.BearerTokenExpiration
+        };
+        var accessToken = options.BearerTokenProtector.Protect(
+            new AuthenticationTicket(principal, properties, BearerTokenDefaults.AuthenticationScheme));
 
-        return Ok(new { message = "Login successful!", username = user.Username });
+        return Ok(new { message = "Login successful!", username = user.Username, accessToken });
     }
+
+    [Authorize]
+    [HttpGet("me")]
+    public IActionResult Me() => Ok(new { username = User.FindFirstValue(ClaimTypes.Name) });
 }
 
 // Request Data Transfer Objects (DTOs)

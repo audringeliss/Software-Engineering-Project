@@ -1,17 +1,41 @@
 import { useEffect, useMemo, useState } from 'react';
 
-function getCardColumnOptions(totalItems, maxColumns = 6) {
+const COLUMN_LIMITS = [
+    { query: '(max-width: 480px)', min: 2, max: 3, preferred: 3 },
+    { query: '(max-width: 760px)', min: 2, max: 4, preferred: 3 },
+    { query: '(max-width: 1024px)', min: 3, max: 5, preferred: 4 },
+    { query: '(max-width: 1280px)', min: 3, max: 5, preferred: 5 },
+    { query: 'all', min: 3, max: 6, preferred: 5 },
+];
+
+function getColumnLimit() {
+    return COLUMN_LIMITS.find(limit => window.matchMedia(limit.query).matches) ?? COLUMN_LIMITS[COLUMN_LIMITS.length - 1];
+}
+
+function useColumnLimit() {
+    const [limit, setLimit] = useState(getColumnLimit);
+
+    useEffect(() => {
+        const queries = COLUMN_LIMITS
+            .filter(entry => entry.query !== 'all')
+            .map(entry => window.matchMedia(entry.query));
+        const update = () => setLimit(getColumnLimit());
+        queries.forEach(mq => mq.addEventListener('change', update));
+        return () => queries.forEach(mq => mq.removeEventListener('change', update));
+    }, []);
+
+    return limit;
+}
+
+function getCardColumnOptions(totalItems, limit) {
     if (!totalItems || totalItems <= 1) return [1];
-
-    const factors = [];
-    for (let cols = 2; cols <= Math.min(maxColumns, totalItems); cols++) {
-        if (totalItems % cols === 0) {
-            factors.push(cols);
-        }
+    const max = Math.min(limit.max, totalItems);
+    const min = Math.min(limit.min, max);
+    const options = [];
+    for (let cols = min; cols <= max; cols++) {
+        options.push(cols);
     }
-
-    if (factors.length > 0) return factors;
-    return [3, 4, 5, 6].filter(c => c <= totalItems);
+    return options;
 }
 
 export default function CardGrid({
@@ -30,24 +54,21 @@ export default function CardGrid({
         [eliminatedCards]
     );
 
+    const columnLimit = useColumnLimit();
     const columnOptions = useMemo(
-        () => getCardColumnOptions(cards.length, 6),
-        [cards.length]
+        () => getCardColumnOptions(cards.length, columnLimit),
+        [cards.length, columnLimit]
     );
 
-    const pickPreferredColumns = (options) => {
-        if (options.includes(initialColumns)) return initialColumns;
-        if (options.includes(4)) return 4;
-        return options[options.length - 1];
-    };
-
-    const [columnsPerRow, setColumnsPerRow] = useState(() => pickPreferredColumns(columnOptions));
-
-    useEffect(() => {
-        if (!columnOptions.includes(columnsPerRow)) {
-            setColumnsPerRow(pickPreferredColumns(columnOptions));
-        }
-    }, [columnOptions, columnsPerRow, initialColumns]);
+    const [chosenColumns, setChosenColumns] = useState(null);
+    const fallbackColumns = Math.min(
+        Math.max(Math.min(initialColumns, columnLimit.preferred), columnOptions[0]),
+        columnOptions[columnOptions.length - 1]
+    );
+    const columnsPerRow = chosenColumns !== null && columnOptions.includes(chosenColumns)
+        ? chosenColumns
+        : fallbackColumns;
+    const setColumnsPerRow = setChosenColumns;
 
     if (!Array.isArray(cards) || cards.length === 0) {
         return (

@@ -26,6 +26,7 @@ public sealed class RoomActionExecutor<TRoom> where TRoom : class
         string errorMessage = "Room not found or unauthorized.",
         bool returnBadRequestOnNull = false)
     {
+        var playerFound = false;
         var result = _roomStore.ExecuteAtomic(roomCode, baseRoom =>
         {
             if (baseRoom is not TRoom typedRoom)
@@ -39,12 +40,16 @@ public sealed class RoomActionExecutor<TRoom> where TRoom : class
                 return default;
             }
 
+            playerFound = true;
+            _roomStore.MarkPlayerSeen(roomCode, playerId, DateTime.UtcNow);
             return mutation(typedRoom, role);
         });
 
         if (result is null)
         {
-            return returnBadRequestOnNull
+            // An unknown room or player is always 404; returnBadRequestOnNull only covers
+            // a valid player whose action is not allowed in the room's current state.
+            return returnBadRequestOnNull && playerFound
                 ? new BadRequestObjectResult(errorMessage)
                 : new NotFoundObjectResult(errorMessage);
         }

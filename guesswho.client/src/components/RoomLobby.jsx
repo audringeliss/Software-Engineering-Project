@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { authFetch } from '../services/authService';
 
 function RoomLobby({
     playerName = '',
@@ -35,7 +36,7 @@ function RoomLobby({
         setLocalError('');
         setIsSubmitting(true);
         try {
-            const response = await fetch(`/api/rooms/${encodeURIComponent(cleanedCode)}/join`, {
+            const response = await authFetch(`/api/rooms/${encodeURIComponent(cleanedCode)}/join`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({

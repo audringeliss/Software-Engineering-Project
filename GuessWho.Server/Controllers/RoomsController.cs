@@ -139,6 +139,7 @@ public class RoomsController : ControllerBase
             return Unauthorized("Invalid player.");
         }
 
+        _roomStore.MarkPlayerSeen(room.Code, playerId, DateTime.UtcNow);
         return Ok(BuildRoomStateResponse(room, role, playerId));
     }
 
@@ -790,7 +791,33 @@ public class RoomsController : ControllerBase
         return await BroadcastTurnStateAfterAsync(code, result);
     }
 
-    private static object BuildRoomStateResponse(GameRoom room, string role, string? viewerPlayerId = null)
+    private static Dictionary<string, int> CountQuestionsByAsker(GameRoom room)
+    {
+        var counts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        RoomQuestionHistoryResponse? previous = null;
+        foreach (var entry in room.QuestionHistory)
+        {
+            var askerId = entry.AskedByPlayerId
+                ?? room.GetPlayerByRole(entry.AskedByRole)?.PlayerId;
+            var isSamePoll = previous is not null &&
+                string.Equals(previous.AskedByPlayerId, entry.AskedByPlayerId, StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(previous.AskedByRole, entry.AskedByRole, StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(previous.Question, entry.Question, StringComparison.Ordinal) &&
+                !string.Equals(previous.TargetPlayerId, entry.TargetPlayerId, StringComparison.OrdinalIgnoreCase);
+            previous = entry;
+
+            if (isSamePoll || string.IsNullOrWhiteSpace(askerId))
+            {
+                continue;
+            }
+
+            counts[askerId] = counts.GetValueOrDefault(askerId) + 1;
+        }
+
+        return counts;
+    }
+
+    private object BuildRoomStateResponse(GameRoom room, string role, string? viewerPlayerId = null)
     {
         room.SyncLegacySeatFields();
         var orderedPlayers = room.GetOrderedPlayers();
@@ -887,9 +914,12 @@ public class RoomsController : ControllerBase
                 p => p.FlippedCardIds.ToList(),
                 StringComparer.OrdinalIgnoreCase);
 
+        var presenceCheckedAt = DateTime.UtcNow;
+        var questionsAskedByPlayer = CountQuestionsByAsker(room);
         var playersSummary = orderedPlayers.Select(p =>
         {
             var pTeamKey = room.IsTeamGuessWho ? GameRoom.GetTeamKeyForSeat(p.SeatIndex) : null;
+            var isViewer = string.Equals(p.PlayerId, viewerPlayerId, StringComparison.OrdinalIgnoreCase);
             return new
             {
                 p.PlayerId,
@@ -906,7 +936,11 @@ public class RoomsController : ControllerBase
                 OpenCardsCount = Math.Max(0, room.Board.Count - p.FlippedCardIds.Count),
                 FlippedCardIds = p.FlippedCardIds.ToList(),
                 GuessedTargetPlayerIds = p.GuessedTargetPlayerIds.ToList(),
-                IsCurrentTurn = string.Equals(room.CurrentTurnPlayerId, p.PlayerId, StringComparison.OrdinalIgnoreCase)
+                IsCurrentTurn = string.Equals(room.CurrentTurnPlayerId, p.PlayerId, StringComparison.OrdinalIgnoreCase),
+                QuestionsAsked = questionsAskedByPlayer.GetValueOrDefault(p.PlayerId),
+                ConnectionStatus = isViewer
+                    ? "online"
+                    : _roomStore.GetPresenceStatus(room.Code, p.PlayerId, presenceCheckedAt)
             };
         }).ToList();
 
@@ -943,6 +977,8 @@ public class RoomsController : ControllerBase
             room.CurrentTurnRole,
             room.CurrentTurnPlayerId,
             room.TurnDeadlineAt,
+            ServerTime = DateTime.UtcNow,
+            room.QuestionsAskedCount,
             room.PendingQuestion,
             room.PendingQuestionAskedByRole,
             room.PendingQuestionAskedByPlayerId,

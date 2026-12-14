@@ -1,12 +1,11 @@
 using System.Net;
 using System.Net.Http.Json;
-using GuessWho.Server.Controllers;
 using GuessWho.Server.Database;
+using GuessWho.Server.Models;
 using GuessWho.Server.Services;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using RematchRequest = GuessWho.Server.Models.RematchRequest;
 
 namespace GuessWho.Server.Tests.Controllers;
 
@@ -95,26 +94,26 @@ public sealed class RoomsControllerTests : IClassFixture<WebApplicationFactory<P
         });
         Assert.Equal(HttpStatusCode.BadRequest, earlyRematch.StatusCode);
 
-        var questionResponse = await client.PostAsJsonAsync($"/api/rooms/{host.RoomCode}/questions", new QuestionRequest
+        var questionResponse = await client.PostAsJsonAsync($"/api/rooms/{host.RoomCode}/questions", new AskRoomQuestionRequest
         {
             PlayerId = host.PlayerId,
             QuestionText = "Is it fluffy?"
         });
         questionResponse.EnsureSuccessStatusCode();
-        var answerResponse = await client.PostAsJsonAsync($"/api/rooms/{host.RoomCode}/answers", new AnswerRequest
+        var answerResponse = await client.PostAsJsonAsync($"/api/rooms/{host.RoomCode}/answers", new AnswerRoomQuestionRequest
         {
             PlayerId = guest.PlayerId,
             IsTrue = true
         });
         answerResponse.EnsureSuccessStatusCode();
-        var flipResponse = await client.PostAsJsonAsync($"/api/rooms/{host.RoomCode}/cards/flip", new FlipCardRequest
+        var flipResponse = await client.PostAsJsonAsync($"/api/rooms/{host.RoomCode}/cards/flip", new FlipRoomCardRequest
         {
             PlayerId = guest.PlayerId,
             CardId = firstCardId
         });
         flipResponse.EnsureSuccessStatusCode();
 
-        var guessResponse = await client.PostAsJsonAsync($"/api/rooms/{host.RoomCode}/guess", new GuessRequest
+        var guessResponse = await client.PostAsJsonAsync($"/api/rooms/{host.RoomCode}/guess", new GuessRoomCardRequest
         {
             PlayerId = guest.PlayerId,
             CardId = firstCardId
@@ -240,14 +239,14 @@ public sealed class RoomsControllerTests : IClassFixture<WebApplicationFactory<P
         guestTargetRes.EnsureSuccessStatusCode();
 
         // 7. Ask & Answer a Question
-        var askRes = await client.PostAsJsonAsync($"/api/rooms/{host.RoomCode}/questions", new QuestionRequest
+        var askRes = await client.PostAsJsonAsync($"/api/rooms/{host.RoomCode}/questions", new AskRoomQuestionRequest
         {
             PlayerId = host.PlayerId,
             QuestionText = "Is it fluffy?"
         });
         askRes.EnsureSuccessStatusCode();
 
-        var answerRes = await client.PostAsJsonAsync($"/api/rooms/{host.RoomCode}/answers", new AnswerRequest
+        var answerRes = await client.PostAsJsonAsync($"/api/rooms/{host.RoomCode}/answers", new AnswerRoomQuestionRequest
         {
             PlayerId = guest.PlayerId,
             IsTrue = true
@@ -255,7 +254,7 @@ public sealed class RoomsControllerTests : IClassFixture<WebApplicationFactory<P
         answerRes.EnsureSuccessStatusCode();
 
         // 8. Flip & Reset Cards
-        var flipRes = await client.PostAsJsonAsync($"/api/rooms/{host.RoomCode}/cards/flip", new FlipCardRequest
+        var flipRes = await client.PostAsJsonAsync($"/api/rooms/{host.RoomCode}/cards/flip", new FlipRoomCardRequest
         {
             PlayerId = guest.PlayerId,
             CardId = firstCardId
@@ -266,7 +265,7 @@ public sealed class RoomsControllerTests : IClassFixture<WebApplicationFactory<P
         resetRes.EnsureSuccessStatusCode();
 
         // 9. Submit Winning Guess
-        var guessRes = await client.PostAsJsonAsync($"/api/rooms/{host.RoomCode}/guess", new GuessRequest
+        var guessRes = await client.PostAsJsonAsync($"/api/rooms/{host.RoomCode}/guess", new GuessRoomCardRequest
         {
             PlayerId = guest.PlayerId,
             CardId = firstCardId // Host's target card
