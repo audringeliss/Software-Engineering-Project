@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
 using GuessWho.Server.Models;
 using Microsoft.AspNetCore.Mvc.Testing;
 
@@ -142,7 +143,7 @@ public sealed class RoomsControllerNegativeTests : IClassFixture<WebApplicationF
 
         var stateRes = await client.GetAsync($"/api/rooms/{host.RoomCode}/state?playerId={host.PlayerId}");
         stateRes.EnsureSuccessStatusCode();
-        var stateJson = await stateRes.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>();
+        var stateJson = await stateRes.Content.ReadFromJsonAsync<JsonElement>();
         var board = stateJson.GetProperty("board");
         var cardId1 = board[0].GetProperty("id").GetString()!;
         var cardId2 = board[1].GetProperty("id").GetString()!;
@@ -169,8 +170,13 @@ public sealed class RoomsControllerNegativeTests : IClassFixture<WebApplicationF
             PlayerId = host.PlayerId,
             CardId = "non-existent-card-id"
         });
-
         guessRes.EnsureSuccessStatusCode();
+
+        var afterWrongGuess = await guessRes.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("Playing", afterWrongGuess.GetProperty("status").GetString());
+        Assert.Equal("joiner", afterWrongGuess.GetProperty("currentTurnRole").GetString());
+        Assert.Equal(guest.PlayerId, afterWrongGuess.GetProperty("currentTurnPlayerId").GetString());
+        Assert.Equal("non-existent-card-id", afterWrongGuess.GetProperty("lastWrongGuessCardId").GetString());
     }
 
     [Fact]
@@ -185,7 +191,7 @@ public sealed class RoomsControllerNegativeTests : IClassFixture<WebApplicationF
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
 
-        var errorJson = await response.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>();
+        var errorJson = await response.Content.ReadFromJsonAsync<JsonElement>();
 
         Assert.Equal("ROOM_NOT_FOUND", errorJson.GetProperty("error").GetString());
         Assert.Equal(404, errorJson.GetProperty("statusCode").GetInt32());

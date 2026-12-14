@@ -127,5 +127,72 @@ public sealed class GameHubTests : IClassFixture<WebApplicationFactory<Program>>
         return (await response.Content.ReadFromJsonAsync<RoomMembershipResponse>())!;
     }
 
+    [Fact]
+    public async Task SubmitGuess_ValidWinningGuess_BroadcastsGameOverEvent()
+    {
+        var client = _factory.CreateClient();
+        var host = await CreateRoomAsync(client, "Host");
+        var guest = await JoinRoomAsync(client, host.RoomCode, "Guest");
+
+        (await client.PostAsJsonAsync($"/api/rooms/{host.RoomCode}/category/propose", new ProposeCategoryRequest
+        {
+            PlayerId = host.PlayerId,
+            Category = "animals"
+        })).EnsureSuccessStatusCode();
+        (await client.PostAsJsonAsync($"/api/rooms/{host.RoomCode}/category/respond", new RespondCategoryRequest
+        {
+            PlayerId = guest.PlayerId,
+            Accept = true
+        })).EnsureSuccessStatusCode();
+
+        var state = await (await client.GetAsync($"/api/rooms/{host.RoomCode}/state?playerId={host.PlayerId}"))
+            .Content.ReadFromJsonAsync<System.Text.Json.JsonElement>();
+        var hostTarget = state.GetProperty("board")[0].GetProperty("id").GetString()!;
+        var guestTarget = state.GetProperty("board")[1].GetProperty("id").GetString()!;
+
+        (await client.PostAsJsonAsync($"/api/rooms/{host.RoomCode}/select-target", new SelectTargetRequest
+        {
+            PlayerId = host.PlayerId,
+            Category = "animals",
+            TargetId = hostTarget
+        })).EnsureSuccessStatusCode();
+        (await client.PostAsJsonAsync($"/api/rooms/{host.RoomCode}/select-target", new SelectTargetRequest
+        {
+            PlayerId = guest.PlayerId,
+            Category = "animals",
+            TargetId = guestTarget
+        })).EnsureSuccessStatusCode();
+
+        var gameOverTcs = new TaskCompletionSource<System.Text.Json.JsonElement>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var guessResultTcs = new TaskCompletionSource<System.Text.Json.JsonElement>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var hubUrl = new Uri(_factory.Server.BaseAddress, "/gamehub");
+        await using var hostConn = new HubConnectionBuilder()
+            .WithUrl(hubUrl, o => o.HttpMessageHandlerFactory = _ => _factory.Server.CreateHandler())
+            .Build();
+        await using var guestConn = new HubConnectionBuilder()
+            .WithUrl(hubUrl, o => o.HttpMessageHandlerFactory = _ => _factory.Server.CreateHandler())
+            .Build();
+
+        hostConn.On<System.Text.Json.JsonElement>("GameOver", payload => gameOverTcs.TrySetResult(payload));
+        guestConn.On<System.Text.Json.JsonElement>("GuessResult", payload => guessResultTcs.TrySetResult(payload));
+
+        await Task.WhenAll(hostConn.StartAsync(), guestConn.StartAsync());
+        await Task.WhenAll(
+            hostConn.InvokeAsync("JoinRoom", host.RoomCode, host.PlayerId),
+            guestConn.InvokeAsync("JoinRoom", host.RoomCode, guest.PlayerId));
+
+        // Out-of-turn guess from guest sends GuessResult { Success = false }
+        await guestConn.InvokeAsync("SubmitGuess", host.RoomCode, guest.PlayerId, hostTarget, host.PlayerId);
+        var failedGuess = await guessResultTcs.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.False(failedGuess.GetProperty("success").GetBoolean());
+
+        // Valid winning guess from host broadcasts GameOver
+        await hostConn.InvokeAsync("SubmitGuess", host.RoomCode, host.PlayerId, guestTarget, guest.PlayerId);
+        var gameOver = await gameOverTcs.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(host.PlayerId, gameOver.GetProperty("winnerPlayerId").GetString());
+        Assert.Equal("creator", gameOver.GetProperty("winnerRole").GetString());
+    }
+
     private sealed record ChatMessage(string SenderName, string Text, DateTime SentAt);
 }
