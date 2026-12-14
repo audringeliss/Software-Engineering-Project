@@ -19,7 +19,7 @@ const MODE_OPTIONS = [
     {
         id: 'MysteryDetective',
         title: 'Mystery Detective',
-        badge: 'LIVE',
+        badge: '',
         available: true,
         requiresFourPlayers: false,
         description:
@@ -28,7 +28,7 @@ const MODE_OPTIONS = [
     {
         id: 'TeamGuessWho',
         title: 'Team Guess Who',
-        badge: '2V2 LIVE',
+        badge: '',
         available: true,
         requiresFourPlayers: true,
         description:
