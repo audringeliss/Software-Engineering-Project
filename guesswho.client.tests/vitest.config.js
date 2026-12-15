@@ -4,7 +4,7 @@ import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const testsNodeModules = path.resolve(__dirname, 'node_modules');
+const clientNodeModules = path.resolve(__dirname, '../guesswho.client/node_modules');
 const clientSrc = path.resolve(__dirname, '../guesswho.client/src');
 
 export default defineConfig({
@@ -13,13 +13,15 @@ export default defineConfig({
     dedupe: ['react', 'react-dom'],
     alias: {
       '@': clientSrc,
-      react: path.join(testsNodeModules, 'react'),
-      'react-dom': path.join(testsNodeModules, 'react-dom'),
+      react: path.join(clientNodeModules, 'react'),
+      'react-dom': path.join(clientNodeModules, 'react-dom'),
+      'react/jsx-runtime': path.join(clientNodeModules, 'react/jsx-runtime.js'),
+      'react/jsx-dev-runtime': path.join(clientNodeModules, 'react/jsx-dev-runtime.js'),
     },
   },
   server: {
     deps: {
-      inline: [/guesswho\.client/, /@testing-library/, /react-dom/],
+      inline: true,
     },
   },
   test: {
