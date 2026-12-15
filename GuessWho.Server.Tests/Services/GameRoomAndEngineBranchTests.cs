@@ -7,7 +7,7 @@ using Microsoft.EntityFrameworkCore.Infrastructure;
 
 namespace GuessWho.Server.Tests.Services;
 
-public sealed class GameRoomAndEngineBranchTests : IDisposable
+public sealed partial class GameRoomAndEngineBranchTests : IDisposable
 {
     private readonly SqliteConnection _connection;
     private readonly IDbContextFactory<AppDbContext> _factory;
