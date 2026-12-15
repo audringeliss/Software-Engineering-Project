@@ -1,3 +1,4 @@
+using GuessWho.Server.Services;
 using Microsoft.AspNetCore.Mvc;
 using System;
 using System.IO;
@@ -42,9 +43,9 @@ namespace GuessWho.Server.Controllers
                 return BadRequest("Category is required.");
             }
 
-            var filePath = Path.Combine(Directory.GetCurrentDirectory(), "Data", $"{category.ToLower()}.json");
+            var filePath = CategoryFile.FindPath(Path.Combine(Directory.GetCurrentDirectory(), "Data"), category);
 
-            if (!System.IO.File.Exists(filePath))
+            if (filePath is null)
             {
                 return NotFound($"Category '{category}' not found.");
             }

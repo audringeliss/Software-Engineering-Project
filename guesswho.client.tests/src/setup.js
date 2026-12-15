@@ -34,6 +34,10 @@ if (typeof globalThis.IntersectionObserver === 'undefined') {
   };
 }
 
+if (typeof Element !== 'undefined' && !Element.prototype.scrollIntoView) {
+  Element.prototype.scrollIntoView = () => {};
+}
+
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();

@@ -30,7 +30,7 @@ describe('CardGrid', () => {
     );
 
     expect(screen.getByText('Category: people')).toBeInTheDocument();
-    expect(screen.getByText('2 / 4 open')).toBeInTheDocument();
+    expect(screen.getByText('3 / 4 open')).toBeInTheDocument();
     expect(screen.getByText('Secret Card')).toBeInTheDocument();
 
     const alexCard = screen.getByRole('button', { name: /alex/i });

@@ -50,4 +50,41 @@ public sealed class CardsControllerTests : IClassFixture<WebApplicationFactory<P
         var unknownRes = await client.GetAsync("/api/cards?category=does_not_exist_123");
         Assert.Equal(HttpStatusCode.NotFound, unknownRes.StatusCode);
     }
+
+    [Theory]
+    [InlineData("../appsettings")]
+    [InlineData("..\\appsettings")]
+    [InlineData("../Data/animals")]
+    public async Task GetCards_CategoryOutsideTheDataFolder_ReturnsNotFound(string category)
+    {
+        var client = _factory.CreateClient();
+
+        var response = await client.GetAsync($"/api/cards?category={Uri.EscapeDataString(category)}");
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task GetCards_AbsolutePath_ReturnsNotFound()
+    {
+        var client = _factory.CreateClient();
+        var path = Path.Combine(Directory.GetCurrentDirectory(), "appsettings");
+
+        var response = await client.GetAsync($"/api/cards?category={Uri.EscapeDataString(path)}");
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task GetCards_EveryListedCategory_CanBeLoaded()
+    {
+        var client = _factory.CreateClient();
+        var categories = await client.GetFromJsonAsync<string[]>("/api/cards/categories");
+
+        foreach (var category in categories!)
+        {
+            var response = await client.GetAsync($"/api/cards?category={Uri.EscapeDataString(category)}");
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        }
+    }
 }

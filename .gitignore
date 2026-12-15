@@ -26,6 +26,7 @@ Obj/
 
 # Coverage Reports
 coveragereport/
+coverage/
 
 # db files
 
