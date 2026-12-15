@@ -41,8 +41,10 @@ public class CardDataLoader
     // New helper method for dynamic categories
     public async Task<List<Card>> GetCategoryCardsAsync(string categoryId, CancellationToken cancellationToken = default)
     {
-        string filePath = Path.Combine(_dataFolderPath, $"{categoryId.ToLower()}.json");
-        return await LoadCardsFromFileAsync(filePath, cancellationToken);
+        var filePath = CategoryFile.FindPath(_dataFolderPath, categoryId);
+        return filePath is null
+            ? new List<Card>()
+            : await LoadCardsFromFileAsync(filePath, cancellationToken);
     }
 
     private sealed class NumericStringConverter : JsonConverter<string>

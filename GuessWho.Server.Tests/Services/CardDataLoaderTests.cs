@@ -43,6 +43,17 @@ public sealed class CardDataLoaderTests
         Assert.Empty(cards);
     }
 
+    [Theory]
+    [InlineData("../Data/animals")]
+    [InlineData("..\\Data\\animals")]
+    [InlineData("")]
+    public async Task GetCategoryCardsAsync_InvalidCategoryName_ReturnsEmpty(string category)
+    {
+        var loader = new CardDataLoader(new TestWebHostEnvironment());
+
+        Assert.Empty(await loader.GetCategoryCardsAsync(category));
+    }
+
     [Fact]
     public void CardExtensions_AttributeMatching_EvaluatesCorrectly()
     {
