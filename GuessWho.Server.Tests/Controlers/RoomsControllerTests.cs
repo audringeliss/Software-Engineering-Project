@@ -201,7 +201,7 @@ public sealed class RoomsControllerTests : IClassFixture<WebApplicationFactory<P
 
         if (!proposeRes.IsSuccessStatusCode)
         {
-            var errorContent = await proposeRes.Content.ReadAsStringAsync();
+            var errorContent = await proposeRes.Content.ReadFromJsonAsync<JsonElement>();
             Assert.Fail($"Category proposal failed with status {proposeRes.StatusCode}: {errorContent}");
         }
 
@@ -406,8 +406,6 @@ public sealed class RoomsControllerTests : IClassFixture<WebApplicationFactory<P
             PlayerName = "B2"
         })).Content.ReadFromJsonAsync<RoomMembershipResponse>())!;
 
-        // Switching p2 from teamB to teamA would leave teamB with 1 player and teamA with 3 players,
-        // so the server rejects an unbalanced switch with BadRequest unless balanced.
         var switchRes = await client.PostAsJsonAsync($"/api/rooms/{host.RoomCode}/switch-team", new SwitchTeamRequest
         {
             PlayerId = p2.PlayerId
