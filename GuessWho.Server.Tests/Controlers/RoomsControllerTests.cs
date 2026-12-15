@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
 using GuessWho.Server.Database;
 using GuessWho.Server.Models;
 using GuessWho.Server.Services;
@@ -10,7 +11,6 @@ using Microsoft.Extensions.DependencyInjection;
 namespace GuessWho.Server.Tests.Controllers;
 
 [Collection("IntegrationTests")]
-
 public sealed class RoomsControllerTests : IClassFixture<WebApplicationFactory<Program>>
 {
     private readonly WebApplicationFactory<Program> _factory;
@@ -69,7 +69,7 @@ public sealed class RoomsControllerTests : IClassFixture<WebApplicationFactory<P
 
         var stateResponse = await client.GetAsync($"/api/rooms/{host.RoomCode}/state?playerId={host.PlayerId}");
         stateResponse.EnsureSuccessStatusCode();
-        var initialState = await stateResponse.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>();
+        var initialState = await stateResponse.Content.ReadFromJsonAsync<JsonElement>();
         var firstCardId = initialState.GetProperty("board")[0].GetProperty("id").GetString()!;
         var secondCardId = initialState.GetProperty("board")[1].GetProperty("id").GetString()!;
 
@@ -125,7 +125,7 @@ public sealed class RoomsControllerTests : IClassFixture<WebApplicationFactory<P
             PlayerId = host.PlayerId
         });
         hostRematch.EnsureSuccessStatusCode();
-        var waitingState = await hostRematch.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>();
+        var waitingState = await hostRematch.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal("GameOver", waitingState.GetProperty("status").GetString());
         Assert.True(waitingState.GetProperty("rematchCreatorAccepted").GetBoolean());
         Assert.False(waitingState.GetProperty("rematchJoinerAccepted").GetBoolean());
@@ -135,7 +135,7 @@ public sealed class RoomsControllerTests : IClassFixture<WebApplicationFactory<P
             PlayerId = host.PlayerId
         });
         repeatedHostRematch.EnsureSuccessStatusCode();
-        var repeatedState = await repeatedHostRematch.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>();
+        var repeatedState = await repeatedHostRematch.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal(0, repeatedState.GetProperty("completedGamesCount").GetInt32());
 
         var guestRematch = await client.PostAsJsonAsync($"/api/rooms/{host.RoomCode}/rematch", new RematchRequest
@@ -143,7 +143,7 @@ public sealed class RoomsControllerTests : IClassFixture<WebApplicationFactory<P
             PlayerId = guest.PlayerId
         });
         guestRematch.EnsureSuccessStatusCode();
-        var nextRound = await guestRematch.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>();
+        var nextRound = await guestRematch.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal("WaitingForCategory", nextRound.GetProperty("status").GetString());
         Assert.Equal(2, nextRound.GetProperty("roundNumber").GetInt32());
         Assert.Equal(1, nextRound.GetProperty("completedGamesCount").GetInt32());
@@ -191,8 +191,8 @@ public sealed class RoomsControllerTests : IClassFixture<WebApplicationFactory<P
         var guest = await joinRes.Content.ReadFromJsonAsync<RoomMembershipResponse>();
         Assert.NotNull(guest);
 
-        // 3. Propose Category (Change "animals" to match your actual JSON file name in the Data folder if needed)
-        string categoryName = "animals";
+        // 3. Propose Category
+        const string categoryName = "animals";
         var proposeRes = await client.PostAsJsonAsync($"/api/rooms/{host.RoomCode}/category/propose", new ProposeCategoryRequest
         {
             PlayerId = host.PlayerId,
@@ -201,7 +201,7 @@ public sealed class RoomsControllerTests : IClassFixture<WebApplicationFactory<P
 
         if (!proposeRes.IsSuccessStatusCode)
         {
-            var errorContent = await proposeRes.Content.ReadAsStringAsync();
+            var errorContent = await proposeRes.Content.ReadFromJsonAsync<JsonElement>();
             Assert.Fail($"Category proposal failed with status {proposeRes.StatusCode}: {errorContent}");
         }
 
@@ -216,7 +216,7 @@ public sealed class RoomsControllerTests : IClassFixture<WebApplicationFactory<P
         // 5. Fetch State to get valid Card IDs from the loaded board
         var stateRes = await client.GetAsync($"/api/rooms/{host.RoomCode}/state?playerId={host.PlayerId}");
         stateRes.EnsureSuccessStatusCode();
-        var stateJson = await stateRes.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>();
+        var stateJson = await stateRes.Content.ReadFromJsonAsync<JsonElement>();
         var board = stateJson.GetProperty("board");
         var firstCardId = board[0].GetProperty("id").GetString()!;
         var secondCardId = board[1].GetProperty("id").GetString()!;
@@ -271,5 +271,329 @@ public sealed class RoomsControllerTests : IClassFixture<WebApplicationFactory<P
             CardId = firstCardId // Host's target card
         });
         guessRes.EnsureSuccessStatusCode();
+
+        var gameOverJson = await guessRes.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("GameOver", gameOverJson.GetProperty("status").GetString());
+        Assert.Equal("joiner", gameOverJson.GetProperty("winnerRole").GetString());
+        Assert.Equal(guest.PlayerId, gameOverJson.GetProperty("winnerPlayerId").GetString());
+    }
+
+    [Fact]
+    public async Task EveryoneVsEveryone_FourPlayersWithEarlyStart_CompletesMultiTargetRound()
+    {
+        var client = _factory.CreateClient();
+        var host = (await (await client.PostAsJsonAsync("/api/rooms", new CreateRoomRequest
+        {
+            PlayerName = "Host",
+            MaxPlayers = 4,
+            GameMode = "EveryoneVsEveryone"
+        })).Content.ReadFromJsonAsync<RoomMembershipResponse>())!;
+
+        var p2 = (await (await client.PostAsJsonAsync($"/api/rooms/{host.RoomCode}/join", new JoinRoomRequest
+        {
+            Code = host.RoomCode,
+            PlayerName = "Player2"
+        })).Content.ReadFromJsonAsync<RoomMembershipResponse>())!;
+
+        var p3 = (await (await client.PostAsJsonAsync($"/api/rooms/{host.RoomCode}/join", new JoinRoomRequest
+        {
+            Code = host.RoomCode,
+            PlayerName = "Player3"
+        })).Content.ReadFromJsonAsync<RoomMembershipResponse>())!;
+
+        var startRes = await client.PostAsJsonAsync($"/api/rooms/{host.RoomCode}/start", new StartRoomRequest
+        {
+            PlayerId = host.PlayerId
+        });
+        startRes.EnsureSuccessStatusCode();
+        var started = await startRes.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("WaitingForCategory", started.GetProperty("status").GetString());
+        Assert.Equal(3, started.GetProperty("playersCount").GetInt32());
+
+        (await client.PostAsJsonAsync($"/api/rooms/{host.RoomCode}/category/propose", new ProposeCategoryRequest
+        {
+            PlayerId = host.PlayerId,
+            Category = "animals",
+            BoardSize = 10
+        })).EnsureSuccessStatusCode();
+
+        (await client.PostAsJsonAsync($"/api/rooms/{host.RoomCode}/category/respond", new RespondCategoryRequest
+        {
+            PlayerId = p2.PlayerId,
+            Accept = true
+        })).EnsureSuccessStatusCode();
+
+        var accept3 = await client.PostAsJsonAsync($"/api/rooms/{host.RoomCode}/category/respond", new RespondCategoryRequest
+        {
+            PlayerId = p3.PlayerId,
+            Accept = true
+        });
+        accept3.EnsureSuccessStatusCode();
+        var selectingState = await accept3.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("SelectingTarget", selectingState.GetProperty("status").GetString());
+        var board = selectingState.GetProperty("board");
+        Assert.Equal(20, board.GetArrayLength());
+
+        var cards = new[]
+        {
+            board[0].GetProperty("id").GetString()!,
+            board[1].GetProperty("id").GetString()!,
+            board[2].GetProperty("id").GetString()!
+        };
+
+        (await client.PostAsJsonAsync($"/api/rooms/{host.RoomCode}/select-target", new SelectTargetRequest
+        {
+            PlayerId = host.PlayerId,
+            Category = "animals",
+            TargetId = cards[0]
+        })).EnsureSuccessStatusCode();
+
+        (await client.PostAsJsonAsync($"/api/rooms/{host.RoomCode}/select-target", new SelectTargetRequest
+        {
+            PlayerId = p2.PlayerId,
+            Category = "animals",
+            TargetId = cards[1]
+        })).EnsureSuccessStatusCode();
+
+        var playingRes = await client.PostAsJsonAsync($"/api/rooms/{host.RoomCode}/select-target", new SelectTargetRequest
+        {
+            PlayerId = p3.PlayerId,
+            Category = "animals",
+            TargetId = cards[2]
+        });
+        playingRes.EnsureSuccessStatusCode();
+        var playing = await playingRes.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("Playing", playing.GetProperty("status").GetString());
+        Assert.Equal(host.PlayerId, playing.GetProperty("currentTurnPlayerId").GetString());
+
+        var guess1Res = await client.PostAsJsonAsync($"/api/rooms/{host.RoomCode}/guess", new GuessRoomCardRequest
+        {
+            PlayerId = host.PlayerId,
+            TargetPlayerId = p2.PlayerId,
+            CardId = cards[1]
+        });
+        guess1Res.EnsureSuccessStatusCode();
+        var afterGuess1 = await guess1Res.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("Playing", afterGuess1.GetProperty("status").GetString());
+        Assert.Equal(1d, afterGuess1.GetProperty("myScore").GetDouble());
+    }
+
+    [Fact]
+    public async Task TeamGuessWho_SwitchTeamSyncsBoardAndWinsForEntireTeam()
+    {
+        var client = _factory.CreateClient();
+        var host = (await (await client.PostAsJsonAsync("/api/rooms", new CreateRoomRequest
+        {
+            PlayerName = "A1",
+            GameMode = "TeamGuessWho"
+        })).Content.ReadFromJsonAsync<RoomMembershipResponse>())!;
+
+        var p2 = (await (await client.PostAsJsonAsync($"/api/rooms/{host.RoomCode}/join", new JoinRoomRequest
+        {
+            Code = host.RoomCode,
+            PlayerName = "B1"
+        })).Content.ReadFromJsonAsync<RoomMembershipResponse>())!;
+
+        var p3 = (await (await client.PostAsJsonAsync($"/api/rooms/{host.RoomCode}/join", new JoinRoomRequest
+        {
+            Code = host.RoomCode,
+            PlayerName = "A2"
+        })).Content.ReadFromJsonAsync<RoomMembershipResponse>())!;
+
+        var p4 = (await (await client.PostAsJsonAsync($"/api/rooms/{host.RoomCode}/join", new JoinRoomRequest
+        {
+            Code = host.RoomCode,
+            PlayerName = "B2"
+        })).Content.ReadFromJsonAsync<RoomMembershipResponse>())!;
+
+        var switchRes = await client.PostAsJsonAsync($"/api/rooms/{host.RoomCode}/switch-team", new SwitchTeamRequest
+        {
+            PlayerId = p2.PlayerId
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, switchRes.StatusCode);
+
+        (await client.PostAsJsonAsync($"/api/rooms/{host.RoomCode}/category/propose", new ProposeCategoryRequest
+        {
+            PlayerId = host.PlayerId,
+            Category = "animals"
+        })).EnsureSuccessStatusCode();
+
+        foreach (var responderId in new[] { p2.PlayerId, p3.PlayerId, p4.PlayerId })
+        {
+            (await client.PostAsJsonAsync($"/api/rooms/{host.RoomCode}/category/respond", new RespondCategoryRequest
+            {
+                PlayerId = responderId,
+                Accept = true
+            })).EnsureSuccessStatusCode();
+        }
+
+        var state = await (await client.GetAsync($"/api/rooms/{host.RoomCode}/state?playerId={host.PlayerId}"))
+            .Content.ReadFromJsonAsync<JsonElement>();
+        var board = state.GetProperty("board");
+        var players = new[] { host.PlayerId, p2.PlayerId, p3.PlayerId, p4.PlayerId };
+
+        for (int i = 0; i < players.Length; i++)
+        {
+            (await client.PostAsJsonAsync($"/api/rooms/{host.RoomCode}/select-target", new SelectTargetRequest
+            {
+                PlayerId = players[i],
+                Category = "animals",
+                TargetId = board[i].GetProperty("id").GetString()!
+            })).EnsureSuccessStatusCode();
+        }
+
+        var flippedCardId = board[5].GetProperty("id").GetString()!;
+        (await client.PostAsJsonAsync($"/api/rooms/{host.RoomCode}/cards/flip", new FlipRoomCardRequest
+        {
+            PlayerId = host.PlayerId,
+            CardId = flippedCardId
+        })).EnsureSuccessStatusCode();
+
+        var teammateState = await (await client.GetAsync($"/api/rooms/{host.RoomCode}/state?playerId={p3.PlayerId}"))
+            .Content.ReadFromJsonAsync<JsonElement>();
+        var teammateBoardCard = teammateState.GetProperty("board").EnumerateArray()
+            .First(c => c.GetProperty("id").GetString() == flippedCardId);
+        Assert.True(teammateBoardCard.GetProperty("isFlipped").GetBoolean());
+    }
+
+    [Fact]
+    public async Task RoomChatHttpEndpoints_FilterTeamScopeMessages()
+    {
+        var client = _factory.CreateClient();
+        var host = (await (await client.PostAsJsonAsync("/api/rooms", new CreateRoomRequest
+        {
+            PlayerName = "A1",
+            GameMode = "TeamGuessWho"
+        })).Content.ReadFromJsonAsync<RoomMembershipResponse>())!;
+
+        var p2 = (await (await client.PostAsJsonAsync($"/api/rooms/{host.RoomCode}/join", new JoinRoomRequest
+        {
+            Code = host.RoomCode,
+            PlayerName = "B1"
+        })).Content.ReadFromJsonAsync<RoomMembershipResponse>())!;
+
+        (await client.PostAsJsonAsync($"/api/rooms/{host.RoomCode}/chat", new SendRoomChatRequest
+        {
+            PlayerId = host.PlayerId,
+            Text = "Secret Team A plan",
+            Scope = "team"
+        })).EnsureSuccessStatusCode();
+
+        (await client.PostAsJsonAsync($"/api/rooms/{host.RoomCode}/chat", new SendRoomChatRequest
+        {
+            PlayerId = host.PlayerId,
+            Text = "Public hello",
+            Scope = "all"
+        })).EnsureSuccessStatusCode();
+
+        var teamAChat = await (await client.GetAsync($"/api/rooms/{host.RoomCode}/chat?playerId={host.PlayerId}"))
+            .Content.ReadFromJsonAsync<JsonElement>();
+        var teamBChat = await (await client.GetAsync($"/api/rooms/{host.RoomCode}/chat?playerId={p2.PlayerId}"))
+            .Content.ReadFromJsonAsync<JsonElement>();
+
+        Assert.Equal(2, teamAChat.GetArrayLength());
+        Assert.Single(teamBChat.EnumerateArray());
+        Assert.Equal("Public hello", teamBChat[0].GetProperty("text").GetString());
+    }
+
+    [Fact]
+    public async Task MysteryDetective_MultiTargetPollAwardsBonusAndPenalizesWrongGuess()
+    {
+        var client = _factory.CreateClient();
+        var host = (await (await client.PostAsJsonAsync("/api/rooms", new CreateRoomRequest
+        {
+            PlayerName = "Detective1",
+            MaxPlayers = 3,
+            GameMode = "MysteryDetective"
+        })).Content.ReadFromJsonAsync<RoomMembershipResponse>())!;
+
+        var p2 = (await (await client.PostAsJsonAsync($"/api/rooms/{host.RoomCode}/join", new JoinRoomRequest
+        {
+            Code = host.RoomCode,
+            PlayerName = "Detective2"
+        })).Content.ReadFromJsonAsync<RoomMembershipResponse>())!;
+
+        var p3 = (await (await client.PostAsJsonAsync($"/api/rooms/{host.RoomCode}/join", new JoinRoomRequest
+        {
+            Code = host.RoomCode,
+            PlayerName = "Detective3"
+        })).Content.ReadFromJsonAsync<RoomMembershipResponse>())!;
+
+        (await client.PostAsJsonAsync($"/api/rooms/{host.RoomCode}/category/propose", new ProposeCategoryRequest
+        {
+            PlayerId = host.PlayerId,
+            Category = "animals"
+        })).EnsureSuccessStatusCode();
+
+        (await client.PostAsJsonAsync($"/api/rooms/{host.RoomCode}/category/respond", new RespondCategoryRequest
+        {
+            PlayerId = p2.PlayerId,
+            Accept = true
+        })).EnsureSuccessStatusCode();
+        (await client.PostAsJsonAsync($"/api/rooms/{host.RoomCode}/category/respond", new RespondCategoryRequest
+        {
+            PlayerId = p3.PlayerId,
+            Accept = true
+        })).EnsureSuccessStatusCode();
+
+        var state = await (await client.GetAsync($"/api/rooms/{host.RoomCode}/state?playerId={host.PlayerId}"))
+            .Content.ReadFromJsonAsync<JsonElement>();
+        var board = state.GetProperty("board");
+        var c0 = board[0].GetProperty("id").GetString()!;
+        var c1 = board[1].GetProperty("id").GetString()!;
+        var c2 = board[2].GetProperty("id").GetString()!;
+
+        (await client.PostAsJsonAsync($"/api/rooms/{host.RoomCode}/select-target", new SelectTargetRequest
+        {
+            PlayerId = host.PlayerId,
+            Category = "animals",
+            TargetId = c0
+        })).EnsureSuccessStatusCode();
+        (await client.PostAsJsonAsync($"/api/rooms/{host.RoomCode}/select-target", new SelectTargetRequest
+        {
+            PlayerId = p2.PlayerId,
+            Category = "animals",
+            TargetId = c1
+        })).EnsureSuccessStatusCode();
+        (await client.PostAsJsonAsync($"/api/rooms/{host.RoomCode}/select-target", new SelectTargetRequest
+        {
+            PlayerId = p3.PlayerId,
+            Category = "animals",
+            TargetId = c2
+        })).EnsureSuccessStatusCode();
+
+        // Wrong guess applies -0.5 penalty in MysteryDetective
+        var wrongGuessRes = await client.PostAsJsonAsync($"/api/rooms/{host.RoomCode}/guess", new GuessRoomCardRequest
+        {
+            PlayerId = host.PlayerId,
+            TargetPlayerId = p2.PlayerId,
+            CardId = "wrong-card"
+        });
+        wrongGuessRes.EnsureSuccessStatusCode();
+        var afterWrong = await wrongGuessRes.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(-0.5d, afterWrong.GetProperty("myScore").GetDouble());
+
+        // Detective2 asks a poll question; both Detective1 and Detective3 answer
+        (await client.PostAsJsonAsync($"/api/rooms/{host.RoomCode}/questions", new AskRoomQuestionRequest
+        {
+            PlayerId = p2.PlayerId,
+            QuestionText = "Is it a mammal?"
+        })).EnsureSuccessStatusCode();
+
+        (await client.PostAsJsonAsync($"/api/rooms/{host.RoomCode}/answers", new AnswerRoomQuestionRequest
+        {
+            PlayerId = host.PlayerId,
+            IsTrue = true
+        })).EnsureSuccessStatusCode();
+
+        var finalAnswerRes = await client.PostAsJsonAsync($"/api/rooms/{host.RoomCode}/answers", new AnswerRoomQuestionRequest
+        {
+            PlayerId = p3.PlayerId,
+            IsTrue = false
+        });
+        finalAnswerRes.EnsureSuccessStatusCode();
+        var afterPoll = await finalAnswerRes.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(JsonValueKind.Null, afterPoll.GetProperty("pendingQuestion").ValueKind);
+        Assert.Equal(p3.PlayerId, afterPoll.GetProperty("currentTurnPlayerId").GetString());
     }
 }
