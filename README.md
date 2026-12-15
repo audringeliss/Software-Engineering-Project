@@ -125,21 +125,100 @@ Categories will be chosen from the following list:
 | 12     | Pokémon                              | Pikachu, Eevee, Jigglypuff, Bulbasaur             |
 |        | *still thinking of different categories so that there is more variety |                  |
 
-## Technology stack
+## Technology Stack
 
-**Backend**:
+**Backend:**
 
-- ASP.NET Core - the main server-side framework responsible for the application logic and API.
-- C# - the main programming language used for the backend.
-- SignalR - built for ASP.NET Core and handles real-time, two-way WebSocket communication.
-- Entity Framework Core with SQLite - relational storage for accounts, rooms, players, game sessions, and question history. The database is stored at `GuessWho.Server\guesswho.db`; migrations are applied automatically when the server starts.
+- **ASP.NET Core** – main server-side framework responsible for the application logic and API.
+- **C#** – primary programming language used for the backend.
+- **SignalR** – handles real-time, two-way WebSocket communication.
+- **Entity Framework Core with SQLite** – relational storage for accounts, rooms, players, game sessions, and question history. The database is stored at `GuessWho.Server\guesswho.db`; migrations are applied automatically when the server starts.
 
-**Frontend**:
+**Frontend:**
 
-- React - used to build the user interface and interactive game components.
-- TypeScript / JavaScript - used for React development.
-- HTML & CSS - used for the structure and styling of the application.
+- **React** – builds the user interface and interactive game components.
+- **TypeScript / JavaScript** – used for React development.
+- **HTML & CSS** – used for application structure and styling.
 
+## Getting Started (Fresh Clone)
+
+### Prerequisites
+
+* **.NET SDK** (matching the `GuessWho.Server` target framework)
+* **Node.js and npm**
+* **Git**
+
+### 1. Clone the Repository
+
+Open a terminal and clone the project into a new folder:
+
+```bash
+git clone <https://github.com/audringeliss/Software-Engineering-Project.git> guess-who
+cd guess-who\Software-Engineering-Project
+```
+
+### 2. Start the Backend (ASP.NET Core + SQLite)
+
+Restore dependencies and start the server:
+
+```bash
+dotnet restore
+dotnet run --project GuessWho.Server
+```
+
+On startup, Entity Framework Core applies migrations automatically and creates the SQLite database at `GuessWho.Server\guesswho.db` if it does not exist yet.
+
+### 3. Start the Frontend (React)
+
+Open a second terminal window, install dependencies, and start the client dev server:
+
+```bash
+cd guesswho.client
+npm install
+npm run dev
+```
+
+Open the local URL shown in the frontend terminal (for example, the Vite dev server address) in your browser to start using the app.
+
+You can open it by pressing the link while holding down `ctrl` on your keyboard.
+
+## How to Play (New Player Guide)
+
+### 1. Sign In or Create an Account
+
+- Open **Guess Who?** in your browser.
+- Create a new player account or log in to an existing one so your match history and personal statistics are saved automatically.
+
+### 2. Create or Join a Game Room
+
+- **Create a room:** Select **New Game**, adjust room settings (number of players, game mode), and share the room/invite code with your opponent or group.
+- **Join a room:** Enter an existing room code to join a match with other players.
+- Wait until the match starts.
+
+### 3. Pick Your Hidden Target
+
+- Choose a category (such as *Animals*, *People*, *Countries*, *Disney*, *Pokémon*, and more) and suggest it to other players.
+- Once the game starts, select the hidden person, character, or object on your board that your opponent(s) will try to guess.
+- Watch the room status and turn indicator to see when the Q&A phase begins.
+
+### 4. Ask, Answer, and Narrow Down Cards
+
+- **When it is your turn to ask:** Submit a **True/False** question about your opponent's hidden target.
+- **When it is your turn to answer:** Read the question carefully and select **True** or **False**.
+- **Flip cards on your board:** Use the answers to close/flip cards that no longer match the clues, and track your progress using the question counter and remaining cards indicator.
+- **Watch the turn timer:** Timed Q&A turns advance automatically if time runs out, so submit your question or answer before the timer expires.
+
+### 5. Make Your Final Guess and Check Your Stats
+
+- When you are confident about the hidden target, select your **final guess** from the available cards.
+- The system checks your guess and displays whether you **won** or **lost**.
+- Your result is saved to your account, where you can review updated statistics or start a rematch.
+
+### Quick Tips
+
+- **Follow on-screen prompts:** If an action fails due to invalid input, a turn conflict, or a temporary connection issue, follow the banner instructions (such as retrying or refreshing) instead of clicking repeatedly.
+- **Reconnecting:** If you refresh or briefly disconnect during a match, rejoin promptly so you can continue your session.
+  
 ## End-to-end user scenario
 
 The player opens the "***Guess Who?***" website and creates or logs into their account. They select *New Game*, choose a category (for example, People or Objects), and invite another player to join. Both players select a person or object that the other player will have to guess. The first player asks a question about the opponent's hidden target. The question should have a True/False answer. The opponent receives the question and selects *True* or *False*. The answer is then shown to the asking player who can now close those options that they think are not going to be their opponents chosen target. Players continue asking and answering questions until one player is confident about the hidden target. The player selects their *final guess* from the available people or objects. The system checks the guess and displays whether the player *won* or *lost*. The game result is saved to the player's *account* and *statistics*.
