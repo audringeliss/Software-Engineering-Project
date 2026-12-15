@@ -11,6 +11,12 @@ The main goals of this project are:
 - Make the game easy to understand through a clear UI.
 - Provide player accounts and statistics.
 
+## Short video
+
+This video gives you a first look at our application, showcasing its main features, how it works, and the experience it offers users.
+
+[Watch the video here]((https://www.youtube.com/watch?v=CwbvAq7x8dk)).
+
 ## Team information
 
 - **Company name** - ***LAG Inc.***
