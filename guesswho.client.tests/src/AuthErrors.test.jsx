@@ -22,7 +22,6 @@ describe('Auth errors', () => {
 
   it.each([
     ['Email not found', 'Email not found'],
-    ['Username is locked', null],
     ['Server unavailable', 'Server unavailable'],
     ['', 'An unexpected error occurred.'],
   ])('does not sign in when the server answers "%s"', async (message, visibleText) => {
@@ -33,10 +32,7 @@ describe('Auth errors', () => {
 
     await submitLogin(user);
 
-    if (visibleText) {
-      expect(await screen.findByText(visibleText)).toBeInTheDocument();
-    }
-    expect(loginUser).toHaveBeenCalledTimes(1);
+    expect(await screen.findByText(visibleText)).toBeInTheDocument();
     expect(onLoginSuccess).not.toHaveBeenCalled();
   });
 

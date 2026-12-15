@@ -5,7 +5,7 @@ import SecretCardSelector from '../../guesswho.client/src/components/SecretCardS
 
 const cards = [
   { id: '1', name: 'Lion', imageUrl: 'lion.png' },
-  { Id: '2', Name: 'Tiger' },
+  { Id: '7', Name: 'Tiger' },
   'Bear',
 ];
 
@@ -75,7 +75,7 @@ describe('SecretCardSelector', () => {
   });
 
   it('shows the teammate card in the locked team view', () => {
-    const props = { cards, selectedCardId: '2', isLockedIn: true, isTeamMode: true, teamLabel: 'Team A' };
+    const props = { cards, selectedCardId: '7', isLockedIn: true, isTeamMode: true, teamLabel: 'Team A' };
     const { rerender } = render(
       <SecretCardSelector {...props} teammateName="Cara" teammateCard={{ name: 'Wolf' }} />
     );
