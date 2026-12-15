@@ -8,7 +8,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using NSubstitute;
 
-namespace GuessWho.Server.Tests.Hubs;
+namespace GuessWho.Server.Tests.Unit;
 
 public sealed class GameHubGuessTests : IDisposable
 {

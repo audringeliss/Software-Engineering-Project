@@ -7,7 +7,7 @@ using GuessWho.Server.Models;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Xunit;
 
-namespace GuessWho.Server.Tests;
+namespace GuessWho.Server.Tests.Integration;
 
 [Collection("IntegrationTests")]
 public class AuthIntegrationTests : IClassFixture<WebApplicationFactory<Program>>

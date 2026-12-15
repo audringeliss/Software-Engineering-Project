@@ -5,7 +5,7 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.DependencyInjection;
 
-namespace GuessWho.Server.Tests.Services;
+namespace GuessWho.Server.Tests.Unit;
 
 [Collection("IntegrationTests")]
 public sealed class HubAndBoardLayoutBranchTests : IClassFixture<WebApplicationFactory<Program>>

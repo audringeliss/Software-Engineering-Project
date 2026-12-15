@@ -5,7 +5,7 @@ using GuessWho.Server.Services;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 
-namespace GuessWho.Server.Tests.Controllers;
+namespace GuessWho.Server.Tests.Integration;
 
 [CollectionDefinition("SequentialGameState", DisableParallelization = true)]
 public sealed class SequentialGameStateCollection;

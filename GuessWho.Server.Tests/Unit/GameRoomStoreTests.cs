@@ -4,7 +4,7 @@ using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 
-namespace GuessWho.Server.Tests.Services;
+namespace GuessWho.Server.Tests.Unit;
 
 public sealed class GameRoomStoreTests
 {
