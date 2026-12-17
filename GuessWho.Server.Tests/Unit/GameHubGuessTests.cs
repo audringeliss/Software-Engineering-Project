@@ -1,3 +1,4 @@
+using System.Diagnostics.Metrics;
 using GuessWho.Server.Database;
 using GuessWho.Server.Hubs;
 using GuessWho.Server.Models;
@@ -6,6 +7,7 @@ using Microsoft.AspNetCore.SignalR;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 
 namespace GuessWho.Server.Tests.Unit;
@@ -14,6 +16,7 @@ public sealed class GameHubGuessTests : IDisposable
 {
     private readonly SqliteConnection _connection;
     private readonly GameRoomStore _store;
+    private readonly TestMeterFactory _meterFactory;
     private readonly GameHub _hub;
     private readonly IHubCallerClients _clients = Substitute.For<IHubCallerClients>();
     private readonly IGroupManager _groups = Substitute.For<IGroupManager>();
@@ -32,11 +35,18 @@ public sealed class GameHubGuessTests : IDisposable
         }
 
         _store = new GameRoomStore(factory);
+        _meterFactory = new TestMeterFactory();
+        var metrics = new GuessWhoMetrics(_meterFactory);
+
         _clients.Caller.Returns(_caller);
         _clients.Group(Arg.Any<string>()).Returns(_group);
         var context = Substitute.For<HubCallerContext>();
         context.ConnectionId.Returns("conn-1");
-        _hub = new GameHub(_store, new GameTurnNotifier(Substitute.For<IHubContext<GameHub>>()))
+        _hub = new GameHub(
+            _store,
+            new GameTurnNotifier(Substitute.For<IHubContext<GameHub>>()),
+            metrics,
+            NullLogger<GameHub>.Instance)
         {
             Clients = _clients,
             Groups = _groups,
@@ -47,7 +57,28 @@ public sealed class GameHubGuessTests : IDisposable
     public void Dispose()
     {
         _hub.Dispose();
+        _meterFactory.Dispose();
         _connection.Dispose();
+    }
+
+    private sealed class TestMeterFactory : IMeterFactory
+    {
+        private readonly List<Meter> _meters = [];
+
+        public Meter Create(MeterOptions options)
+        {
+            var meter = new Meter(options);
+            _meters.Add(meter);
+            return meter;
+        }
+
+        public void Dispose()
+        {
+            foreach (var meter in _meters)
+            {
+                meter.Dispose();
+            }
+        }
     }
 
     private GameRoom StartMatch(string mode, int playerCount)

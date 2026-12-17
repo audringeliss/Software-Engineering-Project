@@ -18,17 +18,23 @@ public class RoomsController : ControllerBase
     private readonly CardDataLoader _cardLoader;
     private readonly RoomActionExecutor<GameRoom> _executor;
     private readonly GameTurnNotifier _turnNotifier;
+    private readonly GuessWhoMetrics _metrics;
+    private readonly ILogger<RoomsController> _logger;
 
     public RoomsController(
         GameRoomStore roomStore,
         CardDataLoader cardLoader,
         RoomActionExecutor<GameRoom> executor,
-        GameTurnNotifier turnNotifier)
+        GameTurnNotifier turnNotifier,
+        GuessWhoMetrics metrics,
+        ILogger<RoomsController> logger)
     {
         _roomStore = roomStore;
         _cardLoader = cardLoader;
         _executor = executor;
         _turnNotifier = turnNotifier;
+        _metrics = metrics;
+        _logger = logger;
     }
 
     [HttpPost]
@@ -45,6 +51,9 @@ public class RoomsController : ControllerBase
             request.GameMode,
             GetAuthenticatedUserId());
         var role = GameRoomStore.GetRole(room, room.CreatorId);
+
+        _metrics.RoomsCreated.Add(1, new KeyValuePair<string, object?>("mode", room.GameMode));
+        _logger.LogInformation("Created room {RoomCode} in mode {GameMode}", room.Code, room.GameMode);
 
         return Ok(new RoomMembershipResponse(room.Code, room.CreatorId, role ?? string.Empty));
     }
@@ -571,6 +580,8 @@ public class RoomsController : ControllerBase
     [HttpPost("{code}/guess")]
     public async Task<IActionResult> SubmitGuess(string code, [FromBody] GuessRoomCardRequest request)
     {
+        bool? guessOutcome = null;
+
         var result = _executor.ExecuteForPlayer<object>(
             code,
             request.PlayerId,
@@ -620,6 +631,12 @@ public class RoomsController : ControllerBase
                 bool isCorrect = !string.IsNullOrWhiteSpace(request.CardId) &&
                                  !string.IsNullOrWhiteSpace(targetOpponent.TargetCardId) &&
                                  request.CardId.Equals(targetOpponent.TargetCardId, StringComparison.OrdinalIgnoreCase);
+
+                guessOutcome = isCorrect;
+                _metrics.GuessesSubmitted.Add(
+                    1,
+                    new KeyValuePair<string, object?>("mode", room.GameMode),
+                    new KeyValuePair<string, object?>("correct", isCorrect));
 
                 if (isCorrect)
                 {
@@ -698,6 +715,16 @@ public class RoomsController : ControllerBase
             },
             errorMessage: "You can only make a guess on your active turn before its deadline with no pending question.",
             returnBadRequestOnNull: true);
+
+        if (result is OkObjectResult && _roomStore.Find(code) is { } updatedRoom)
+        {
+            _logger.LogInformation(
+                "Guess submitted in room {RoomCode} in mode {GameMode} (correct: {IsCorrect}, status: {Status})",
+                updatedRoom.Code,
+                updatedRoom.GameMode,
+                guessOutcome ?? false,
+                updatedRoom.Status);
+        }
 
         return await BroadcastTurnStateAfterAsync(code, result);
     }
