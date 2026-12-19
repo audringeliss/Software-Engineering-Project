@@ -6,7 +6,7 @@ using GuessWho.Server.Services;
 using Microsoft.AspNetCore.Hosting;
 using NSubstitute;
 
-namespace GuessWho.Server.Tests.Services;
+namespace GuessWho.Server.Tests.Unit;
 
 public sealed class CardAndBoardTests
 {

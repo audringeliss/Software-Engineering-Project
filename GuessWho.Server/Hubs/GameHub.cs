@@ -9,11 +9,19 @@ public class GameHub : Hub
     private const int MaxRoomMessageLength = 500;
     private readonly GameRoomStore _roomStore;
     private readonly GameTurnNotifier _turnNotifier;
+    private readonly GuessWhoMetrics _metrics;
+    private readonly ILogger<GameHub> _logger;
 
-    public GameHub(GameRoomStore roomStore, GameTurnNotifier turnNotifier)
+    public GameHub(
+        GameRoomStore roomStore,
+        GameTurnNotifier turnNotifier,
+        GuessWhoMetrics metrics,
+        ILogger<GameHub> logger)
     {
         _roomStore = roomStore;
         _turnNotifier = turnNotifier;
+        _metrics = metrics;
+        _logger = logger;
     }
 
     public override Task OnConnectedAsync()
@@ -125,6 +133,11 @@ public class GameHub : Hub
                              !string.IsNullOrWhiteSpace(targetOpponent.TargetCardId) &&
                              guessedCard.Id.Equals(targetOpponent.TargetCardId, StringComparison.OrdinalIgnoreCase);
 
+            _metrics.GuessesSubmitted.Add(
+                1,
+                new KeyValuePair<string, object?>("mode", r.GameMode),
+                new KeyValuePair<string, object?>("correct", isCorrect));
+
             if (isCorrect)
             {
                 guesser.Score += 1;
@@ -204,6 +217,12 @@ public class GameHub : Hub
             });
             return;
         }
+
+        _logger.LogInformation(
+            "Hub guess processed in room {RoomCode} in mode {GameMode} (status: {Status})",
+            updatedRoom.Code,
+            updatedRoom.GameMode,
+            updatedRoom.Status);
 
         await _turnNotifier.BroadcastAsync(updatedRoom);
 

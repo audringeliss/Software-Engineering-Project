@@ -6,7 +6,7 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.SignalR.Client;
 using Microsoft.Extensions.DependencyInjection;
 
-namespace GuessWho.Server.Tests.Hubs;
+namespace GuessWho.Server.Tests.Integration;
 
 [Collection("IntegrationTests")]
 public sealed class TimedTurnIntegrationTests : IClassFixture<WebApplicationFactory<Program>>

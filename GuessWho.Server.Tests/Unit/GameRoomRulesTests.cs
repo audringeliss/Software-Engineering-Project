@@ -1,7 +1,7 @@
 using GuessWho.Server.Models;
 using GuessWho.Server.Services;
 
-namespace GuessWho.Server.Tests.Services;
+namespace GuessWho.Server.Tests.Unit;
 
 public sealed class GameRoomRulesTests
 {

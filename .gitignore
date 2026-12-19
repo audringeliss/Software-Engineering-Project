@@ -27,6 +27,7 @@ Obj/
 # Coverage Reports
 coveragereport/
 coverage/
+coveragereport-combined/
 
 # db files
 

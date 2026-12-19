@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 
-namespace GuessWho.Server.Tests.Database;
+namespace GuessWho.Server.Tests.Integration;
 
 public sealed class DatabasePersistenceTests
 {

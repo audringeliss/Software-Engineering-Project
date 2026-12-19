@@ -8,7 +8,7 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 
 
-namespace GuessWho.Server.Tests.Controllers;
+namespace GuessWho.Server.Tests.Integration;
 
 [Collection("SequentialGameState")]
 public sealed class GameControllerNegativeTests : IClassFixture<WebApplicationFactory<Program>>

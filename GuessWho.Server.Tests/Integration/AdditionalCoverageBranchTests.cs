@@ -9,7 +9,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 
-namespace GuessWho.Server.Tests.Controllers;
+namespace GuessWho.Server.Tests.Integration;
 
 [Collection("IntegrationTests")]
 public sealed class AdditionalCoverageBranchTests : IClassFixture<WebApplicationFactory<Program>>

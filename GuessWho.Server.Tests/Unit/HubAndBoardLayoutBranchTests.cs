@@ -1,11 +1,13 @@
+using System.Diagnostics.Metrics;
 using GuessWho.Server.Hubs;
 using GuessWho.Server.Models;
 using GuessWho.Server.Services;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 
-namespace GuessWho.Server.Tests.Services;
+namespace GuessWho.Server.Tests.Unit;
 
 [Collection("IntegrationTests")]
 public sealed class HubAndBoardLayoutBranchTests : IClassFixture<WebApplicationFactory<Program>>
@@ -61,6 +63,8 @@ public sealed class HubAndBoardLayoutBranchTests : IClassFixture<WebApplicationF
         var store = scope.ServiceProvider.GetRequiredService<GameRoomStore>();
         var hubContext = scope.ServiceProvider.GetRequiredService<IHubContext<GameHub>>();
         var notifier = new GameTurnNotifier(hubContext);
+        using var meterFactory = new TestMeterFactory();
+        var metrics = new GuessWhoMetrics(meterFactory);
 
         var room = store.Create("HubHost", 2, "Classic");
         var guestId = store.Join(room, "HubGuest")!;
@@ -68,7 +72,7 @@ public sealed class HubAndBoardLayoutBranchTests : IClassFixture<WebApplicationF
         var groups = new StubGroupManager();
         var clients = new StubHubCallerClients();
 
-        var hub = new GameHub(store, notifier)
+        var hub = new GameHub(store, notifier, metrics, NullLogger<GameHub>.Instance)
         {
             Groups = groups,
             Clients = clients,
@@ -108,6 +112,26 @@ public sealed class HubAndBoardLayoutBranchTests : IClassFixture<WebApplicationF
 
         hub.Context = new StubHubCallerContext("unknown-conn");
         await hub.OnDisconnectedAsync(null);
+    }
+
+    private sealed class TestMeterFactory : IMeterFactory
+    {
+        private readonly List<Meter> _meters = [];
+
+        public Meter Create(MeterOptions options)
+        {
+            var meter = new Meter(options);
+            _meters.Add(meter);
+            return meter;
+        }
+
+        public void Dispose()
+        {
+            foreach (var meter in _meters)
+            {
+                meter.Dispose();
+            }
+        }
     }
 
     private sealed class StubGroupManager : IGroupManager
