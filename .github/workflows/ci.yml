@@ -1,0 +1,62 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: Software-Engineering-Project
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Restore
+        run: dotnet restore GuessWho.slnx
+
+      # Extra gate 1: formatting check
+      - name: Format check
+        run: dotnet format GuessWho.slnx --verify-no-changes --verbosity diagnostic
+
+      - name: Build
+        run: dotnet build GuessWho.slnx --no-restore
+
+      - name: Backend tests
+        run: dotnet test GuessWho.Server.Tests/GuessWho.Server.Tests.csproj --no-build --configuration Release
+
+  frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: Software-Engineering-Project/guesswho.client
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: Software-Engineering-Project/guesswho.client/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      # Extra gate 2: linter
+      - name: Lint
+        run: npm run lint
+
+      # Extra gate 3: production build
+      - name: Build
+        run: npm run build
