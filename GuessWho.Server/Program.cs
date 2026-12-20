@@ -38,6 +38,7 @@ builder.Services.AddSingleton<IGameMode, MysteryDetectiveMode>();
 builder.Services.AddSingleton<GameModeRegistry>();
 builder.Services.AddHostedService<GameTurnTimerService>();
 builder.Services.AddHostedService<GameDisconnectionService>();
+builder.Services.AddScoped<RoomGameplayService>();
 
 builder.Services.AddCors(options =>
 {
