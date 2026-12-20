@@ -15,7 +15,7 @@ The main goals of this project are:
 
 This video gives you a first look at our application, showcasing its main features, how it works, and the experience it offers users.
 
-[Watch the video here]((https://www.youtube.com/watch?v=CwbvAq7x8dk)).
+[Watch the video here](https://www.youtube.com/watch?v=CwbvAq7x8dk).
 
 ## Team information
 

@@ -1,8 +1,8 @@
-using GuessWho.Server.Services;
-using Microsoft.AspNetCore.Mvc;
 using System;
 using System.IO;
 using System.Linq;
+using GuessWho.Server.Services;
+using Microsoft.AspNetCore.Mvc;
 
 namespace GuessWho.Server.Controllers
 {

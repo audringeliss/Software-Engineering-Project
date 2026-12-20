@@ -6,19 +6,15 @@ namespace GuessWho.Server.Services;
 /// Generic room command executor that centralizes room lookup, player role authorization,
 /// atomic state persistence, and HTTP response projection.
 /// </summary>
-public sealed class RoomActionExecutor<TRoom> where TRoom : class
+public sealed class RoomActionExecutor<TRoom> : IRoomActionExecutor<TRoom> where TRoom : class
 {
-    private readonly GameRoomStore _roomStore;
+    private readonly IGameRoomStore _roomStore;
 
-    public RoomActionExecutor(GameRoomStore roomStore)
+    public RoomActionExecutor(IGameRoomStore roomStore)
     {
         _roomStore = roomStore;
     }
 
-    /// <summary>
-    /// Generic method that authorizes a player, executes a state mutation returning TResult,
-    /// persists the room atomically, and maps null outcomes to an HTTP error result.
-    /// </summary>
     public IActionResult ExecuteForPlayer<TResult>(
         string roomCode,
         string playerId,
@@ -47,8 +43,6 @@ public sealed class RoomActionExecutor<TRoom> where TRoom : class
 
         if (result is null)
         {
-            // An unknown room or player is always 404; returnBadRequestOnNull only covers
-            // a valid player whose action is not allowed in the room's current state.
             return returnBadRequestOnNull && playerFound
                 ? new BadRequestObjectResult(errorMessage)
                 : new NotFoundObjectResult(errorMessage);

@@ -1,10 +1,11 @@
-using GuessWho.Server.Services;
-using Microsoft.EntityFrameworkCore;
 using GuessWho.Server.Database;
-using Microsoft.Data.Sqlite;
 using GuessWho.Server.Hubs;
+using GuessWho.Server.Services;
+using GuessWho.Server.Services.GameModes;
 using Microsoft.AspNetCore.Authentication.BearerToken;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
 using OpenTelemetry.Metrics;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -23,12 +24,22 @@ builder.Services.AddProblemDetails();
 
 builder.Services.AddScoped<CardDataLoader>();
 builder.Services.AddScoped<IPlayerStatsService, PlayerStatsService>();
+builder.Services.AddScoped<IAuthService, AuthService>();
 builder.Services.AddSingleton<GameState>();
 builder.Services.AddSingleton<GameRoomStore>();
+builder.Services.AddSingleton<IGameRoomStore>(sp => sp.GetRequiredService<GameRoomStore>());
+builder.Services.AddSingleton<IRoomStateBuilder, RoomStateBuilder>();
 builder.Services.AddSingleton<RoomActionExecutor<GameRoom>>();
+builder.Services.AddSingleton<IRoomActionExecutor<GameRoom>>(sp => sp.GetRequiredService<RoomActionExecutor<GameRoom>>());
 builder.Services.AddSingleton<GameTurnNotifier>();
+builder.Services.AddSingleton<IGameTurnNotifier>(sp => sp.GetRequiredService<GameTurnNotifier>());
+builder.Services.AddScoped<RoomGameplayService>();
 builder.Services.AddSingleton<GuessWhoMetrics>();
 builder.Services.AddSingleton<DbContextFactoryHealthCheck>();
+builder.Services.AddSingleton<IGameMode, EveryoneVsEveryoneMode>();
+builder.Services.AddSingleton<IGameMode, TeamGuessWhoMode>();
+builder.Services.AddSingleton<IGameMode, MysteryDetectiveMode>();
+builder.Services.AddSingleton<GameModeRegistry>();
 builder.Services.AddHostedService<GameTurnTimerService>();
 builder.Services.AddHostedService<GameDisconnectionService>();
 

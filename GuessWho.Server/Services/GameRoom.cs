@@ -1,4 +1,5 @@
 using GuessWho.Server.Models;
+using GuessWho.Server.Services.GameModes;
 
 namespace GuessWho.Server.Services;
 
@@ -26,17 +27,25 @@ public sealed class GameRoom
     public const int MysteryDetectiveBonusPoints = 1;
     public const double MysteryDetectiveWrongGuessPenalty = 0.5;
 
+    private static readonly GameModeRegistry DefaultModes = new(new IGameMode[]
+    {
+        new EveryoneVsEveryoneMode(),
+        new TeamGuessWhoMode(),
+        new MysteryDetectiveMode()
+    });
+
     public string Code { get; init; } = string.Empty;
     public DateTime CreatedAt { get; init; } = DateTime.UtcNow;
     public DateTime LastActivityAt { get; set; } = DateTime.UtcNow;
     public string GameMode { get; set; } = "EveryoneVsEveryone";
     public int TargetPlayerCount { get; set; } = MinPlayers;
 
+    public IGameMode Mode => DefaultModes.Resolve(GameMode);
+
     public bool IsMysteryDetective =>
         string.Equals(GameMode, "MysteryDetective", StringComparison.OrdinalIgnoreCase);
 
-    public bool IsTeamGuessWho =>
-        string.Equals(GameMode, "TeamGuessWho", StringComparison.OrdinalIgnoreCase);
+    public bool IsTeamGuessWho => Mode.UsesTeams;
 
     public static string GetTeamKeyForSeat(int seatIndex) =>
         seatIndex % 2 == 0 ? "teamA" : "teamB";
@@ -44,61 +53,19 @@ public sealed class GameRoom
     public static string GetTeamNameForKey(string? teamKey) =>
         string.Equals(teamKey, "teamB", StringComparison.OrdinalIgnoreCase) ? "Team B" : "Team A";
 
-    public string? GetTeamKeyForPlayer(RoomPlayerSeat? player) =>
-        player is null ? null : GetTeamKeyForSeat(player.SeatIndex);
+    public string? GetTeamKeyForPlayer(RoomPlayerSeat? player) => Mode.GetTeamKey(player);
 
     public string? GetTeamKeyForPlayerId(string? playerId) =>
         GetTeamKeyForPlayer(GetPlayerById(playerId));
 
-    public bool AreTeammates(RoomPlayerSeat? first, RoomPlayerSeat? second)
-    {
-        if (!IsTeamGuessWho || first is null || second is null)
-        {
-            return false;
-        }
+    public bool AreTeammates(RoomPlayerSeat? first, RoomPlayerSeat? second) =>
+        Mode.AreTeammates(this, first, second);
 
-        if (string.Equals(first.PlayerId, second.PlayerId, StringComparison.OrdinalIgnoreCase))
-        {
-            return false;
-        }
+    public List<RoomPlayerSeat> GetTeammates(RoomPlayerSeat? player) =>
+        Mode.GetTeammates(this, player).ToList();
 
-        return string.Equals(GetTeamKeyForSeat(first.SeatIndex), GetTeamKeyForSeat(second.SeatIndex), StringComparison.OrdinalIgnoreCase);
-    }
-
-    public List<RoomPlayerSeat> GetTeammates(RoomPlayerSeat? player)
-    {
-        if (!IsTeamGuessWho || player is null)
-        {
-            return new List<RoomPlayerSeat>();
-        }
-
-        var teamKey = GetTeamKeyForSeat(player.SeatIndex);
-        return GetOrderedPlayers()
-            .Where(p => !string.Equals(p.PlayerId, player.PlayerId, StringComparison.OrdinalIgnoreCase) &&
-                        string.Equals(GetTeamKeyForSeat(p.SeatIndex), teamKey, StringComparison.OrdinalIgnoreCase))
-            .ToList();
-    }
-
-    public List<RoomPlayerSeat> GetRivals(RoomPlayerSeat? player)
-    {
-        var ordered = GetOrderedPlayers();
-        if (player is null)
-        {
-            return ordered.ToList();
-        }
-
-        if (IsTeamGuessWho)
-        {
-            var myTeam = GetTeamKeyForSeat(player.SeatIndex);
-            return ordered
-                .Where(p => !string.Equals(GetTeamKeyForSeat(p.SeatIndex), myTeam, StringComparison.OrdinalIgnoreCase))
-                .ToList();
-        }
-
-        return ordered
-            .Where(p => !string.Equals(p.PlayerId, player.PlayerId, StringComparison.OrdinalIgnoreCase))
-            .ToList();
-    }
+    public List<RoomPlayerSeat> GetRivals(RoomPlayerSeat? player) =>
+        Mode.GetRivals(this, player).ToList();
 
     public double GetTeamScore(string? teamKey)
     {
@@ -112,58 +79,11 @@ public sealed class GameRoom
             .Sum(p => p.Score);
     }
 
-    public bool HasTeamGuessedAllRivals(string? teamKey)
-    {
-        if (string.IsNullOrWhiteSpace(teamKey))
-        {
-            return false;
-        }
+    public bool HasTeamGuessedAllRivals(string? teamKey) =>
+        Mode.HasTeamGuessedAllRivals(this, teamKey);
 
-        var ordered = GetOrderedPlayers();
-        var teammates = ordered
-            .Where(p => string.Equals(GetTeamKeyForSeat(p.SeatIndex), teamKey, StringComparison.OrdinalIgnoreCase))
-            .ToList();
-        var rivals = ordered
-            .Where(p => !string.Equals(GetTeamKeyForSeat(p.SeatIndex), teamKey, StringComparison.OrdinalIgnoreCase))
-            .ToList();
-
-        if (teammates.Count == 0 || rivals.Count == 0)
-        {
-            return false;
-        }
-
-        var combinedGuessed = teammates
-            .SelectMany(t => t.GuessedTargetPlayerIds)
-            .ToHashSet(StringComparer.OrdinalIgnoreCase);
-
-        return rivals.All(r => combinedGuessed.Contains(r.PlayerId));
-    }
-
-    public void SyncTeamBoard(RoomPlayerSeat? actor)
-    {
-        if (!IsTeamGuessWho || actor is null)
-        {
-            return;
-        }
-
-        var teamKey = GetTeamKeyForSeat(actor.SeatIndex);
-        var teamMembers = GetOrderedPlayers()
-            .Where(p => string.Equals(GetTeamKeyForSeat(p.SeatIndex), teamKey, StringComparison.OrdinalIgnoreCase))
-            .ToList();
-
-        var unionFlipped = teamMembers
-            .SelectMany(m => m.FlippedCardIds)
-            .ToHashSet(StringComparer.OrdinalIgnoreCase);
-
-        foreach (var member in teamMembers)
-        {
-            member.FlippedCardIds.Clear();
-            foreach (var cardId in unionFlipped)
-            {
-                member.FlippedCardIds.Add(cardId);
-            }
-        }
-    }
+    public void SyncTeamBoard(RoomPlayerSeat? actor) =>
+        Mode.SyncTeamBoard(this, actor);
 
     public List<RoomPlayerSeat> Players { get; } = new();
 
@@ -307,59 +227,12 @@ public sealed class GameRoom
 
     public RoomPlayerSeat? DetermineMysteryDetectiveWinner()
     {
-        var ordered = GetOrderedPlayers();
-        if (ordered.Count == 0) return null;
-
-        return ordered
-            .OrderByDescending(p => p.Score)
-            .ThenByDescending(p => GetBonusPoints(p.PlayerId))
-            .ThenBy(p => QuestionHistory.Count(q =>
-                string.Equals(q.AskedByPlayerId, p.PlayerId, StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(q.AskedByRole, p.Role, StringComparison.OrdinalIgnoreCase)))
-            .ThenBy(p => p.SeatIndex)
-            .FirstOrDefault();
+        var guesser = GetPlayerById(CurrentTurnPlayerId) ?? GetOrderedPlayers().FirstOrDefault();
+        return guesser is null ? null : Mode.DetermineWinner(this, guesser);
     }
 
-    public string GetNextTurnPlayerId(string? currentPlayerId)
-    {
-        var ordered = GetOrderedPlayers();
-        if (ordered.Count == 0)
-        {
-            return string.Empty;
-        }
-
-        var idx = -1;
-        if (!string.IsNullOrWhiteSpace(currentPlayerId))
-        {
-            for (var i = 0; i < ordered.Count; i++)
-            {
-                if (string.Equals(ordered[i].PlayerId, currentPlayerId, StringComparison.OrdinalIgnoreCase))
-                {
-                    idx = i;
-                    break;
-                }
-            }
-        }
-
-        var startIndex = idx < 0 ? 0 : (idx + 1) % ordered.Count;
-        var fallbackId = ordered[startIndex].PlayerId;
-
-        if (!IsMysteryDetective)
-        {
-            return fallbackId;
-        }
-
-        for (var offset = 0; offset < ordered.Count; offset++)
-        {
-            var candidate = ordered[(startIndex + offset) % ordered.Count];
-            if (!HasGuessedAllRivals(candidate))
-            {
-                return candidate.PlayerId;
-            }
-        }
-
-        return fallbackId;
-    }
+    public string GetNextTurnPlayerId(string? currentPlayerId) =>
+        Mode.GetNextTurnPlayerId(this, currentPlayerId);
 
     public void SetCurrentTurnPlayer(string playerId)
     {
