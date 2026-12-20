@@ -1,6 +1,7 @@
 using GuessWho.Server.Database;
 using GuessWho.Server.Hubs;
 using GuessWho.Server.Services;
+using GuessWho.Server.Services.GameModes;
 using Microsoft.AspNetCore.Authentication.BearerToken;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.Data.Sqlite;
@@ -31,6 +32,10 @@ builder.Services.AddSingleton<RoomActionExecutor<GameRoom>>();
 builder.Services.AddSingleton<GameTurnNotifier>();
 builder.Services.AddSingleton<GuessWhoMetrics>();
 builder.Services.AddSingleton<DbContextFactoryHealthCheck>();
+builder.Services.AddSingleton<IGameMode, EveryoneVsEveryoneMode>();
+builder.Services.AddSingleton<IGameMode, TeamGuessWhoMode>();
+builder.Services.AddSingleton<IGameMode, MysteryDetectiveMode>();
+builder.Services.AddSingleton<GameModeRegistry>();
 builder.Services.AddHostedService<GameTurnTimerService>();
 builder.Services.AddHostedService<GameDisconnectionService>();
 

@@ -462,29 +462,7 @@ public class RoomsController : ControllerBase
                     return null;
                 }
 
-                var opponents = room.GetRivals(actor);
-
-                List<RoomPlayerSeat> targetPlayers;
-                if (room.IsMysteryDetective)
-                {
-                    targetPlayers = opponents
-                        .Where(p => !actor.GuessedTargetPlayerIds.Contains(p.PlayerId))
-                        .ToList();
-                }
-                else
-                {
-                    var singleTarget = !string.IsNullOrWhiteSpace(request.TargetPlayerId)
-                        ? opponents.FirstOrDefault(p => string.Equals(p.PlayerId, request.TargetPlayerId, StringComparison.OrdinalIgnoreCase))
-                        : opponents.FirstOrDefault();
-
-                    if (singleTarget is null)
-                    {
-                        return null;
-                    }
-
-                    targetPlayers = new List<RoomPlayerSeat> { singleTarget };
-                }
-
+                var targetPlayers = room.Mode.GetQuestionTargets(room, actor, request.TargetPlayerId).ToList();
                 if (targetPlayers.Count == 0)
                 {
                     return null;
@@ -631,84 +609,24 @@ public class RoomsController : ControllerBase
                     }
                 }
 
-                bool isCorrect = !string.IsNullOrWhiteSpace(request.CardId) &&
-                                 !string.IsNullOrWhiteSpace(targetOpponent.TargetCardId) &&
-                                 request.CardId.Equals(targetOpponent.TargetCardId, StringComparison.OrdinalIgnoreCase);
+                var outcome = room.Mode.ApplyGuess(room, guesser, targetOpponent, request.CardId);
+                guessOutcome = outcome.IsCorrect;
 
-                guessOutcome = isCorrect;
                 _metrics.GuessesSubmitted.Add(
                     1,
                     new KeyValuePair<string, object?>("mode", room.GameMode),
-                    new KeyValuePair<string, object?>("correct", isCorrect));
+                    new KeyValuePair<string, object?>("correct", outcome.IsCorrect));
 
-                if (isCorrect)
+                if (outcome.ShouldEndGame)
                 {
-                    guesser.Score += 1;
-                    guesser.GuessedTargetPlayerIds.Add(targetOpponent.PlayerId);
-
-                    if (room.IsMysteryDetective)
-                    {
-                        var questionsAskedByGuesser = room.QuestionHistory.Count(q =>
-                            string.Equals(q.AskedByPlayerId, guesser.PlayerId, StringComparison.OrdinalIgnoreCase) ||
-                            string.Equals(q.AskedByRole, guesser.Role, StringComparison.OrdinalIgnoreCase));
-
-                        if (questionsAskedByGuesser <= GameRoom.MysteryDetectiveBonusQuestionThreshold)
-                        {
-                            guesser.Score += GameRoom.MysteryDetectiveBonusPoints;
-                            room.AddBonusPoints(guesser.PlayerId, GameRoom.MysteryDetectiveBonusPoints);
-                        }
-                    }
-
-                    room.LastWrongGuessId = null;
-                    room.LastWrongGuessByRole = null;
-                    room.LastWrongGuessByPlayerId = null;
-                    room.LastWrongGuessTargetPlayerId = null;
-                    room.LastWrongGuessCardId = null;
-                    room.LastWrongGuessCardName = null;
-                    room.LastWrongGuessCardImageUrl = null;
-
-                    bool shouldEndGame = room.IsMysteryDetective
-                        ? room.AllPlayersGuessedAllOpponents()
-                        : room.IsTeamGuessWho
-                            ? room.HasTeamGuessedAllRivals(guesserTeam)
-                            : opponents.All(opp => guesser.GuessedTargetPlayerIds.Contains(opp.PlayerId));
-
-                    if (shouldEndGame)
-                    {
-                        var winner = room.IsMysteryDetective
-                            ? (room.DetermineMysteryDetectiveWinner() ?? guesser)
-                            : guesser;
-                        room.Status = "GameOver";
-                        room.WinnerRole = winner.Role;
-                        room.WinnerPlayerId = winner.PlayerId;
-                        room.TurnDeadlineAt = null;
-                    }
-                    else
-                    {
-                        var nextTurnId = room.GetNextTurnPlayerId(guesser.PlayerId);
-                        room.SetCurrentTurnPlayer(nextTurnId);
-                        room.TurnDeadlineAt = DateTime.UtcNow.AddSeconds(GameRoom.TurnDurationSeconds);
-                    }
+                    var winner = outcome.Winner ?? guesser;
+                    room.Status = "GameOver";
+                    room.WinnerRole = winner.Role;
+                    room.WinnerPlayerId = winner.PlayerId;
+                    room.TurnDeadlineAt = null;
                 }
                 else
                 {
-                    if (room.IsMysteryDetective)
-                    {
-                        guesser.Score -= GameRoom.MysteryDetectiveWrongGuessPenalty;
-                    }
-
-                    var guessedCard = !string.IsNullOrWhiteSpace(request.CardId)
-                        ? room.Board.FirstOrDefault(c => string.Equals(c.Id, request.CardId, StringComparison.OrdinalIgnoreCase))
-                        : null;
-
-                    room.LastWrongGuessByRole = guesser.Role;
-                    room.LastWrongGuessByPlayerId = guesser.PlayerId;
-                    room.LastWrongGuessTargetPlayerId = targetOpponent.PlayerId;
-                    room.LastWrongGuessCardId = guessedCard?.Id ?? request.CardId;
-                    room.LastWrongGuessCardName = guessedCard?.Name ?? "that character";
-                    room.LastWrongGuessCardImageUrl = guessedCard?.ImageUrl ?? string.Empty;
-                    room.LastWrongGuessId = Guid.NewGuid().ToString("N");
-
                     var nextTurnId = room.GetNextTurnPlayerId(guesser.PlayerId);
                     room.SetCurrentTurnPlayer(nextTurnId);
                     room.TurnDeadlineAt = DateTime.UtcNow.AddSeconds(GameRoom.TurnDurationSeconds);
