@@ -27,9 +27,11 @@ builder.Services.AddScoped<IPlayerStatsService, PlayerStatsService>();
 builder.Services.AddScoped<IAuthService, AuthService>();
 builder.Services.AddSingleton<GameState>();
 builder.Services.AddSingleton<GameRoomStore>();
+builder.Services.AddSingleton<IGameRoomStore>(sp => sp.GetRequiredService<GameRoomStore>());
 builder.Services.AddSingleton<IRoomStateBuilder, RoomStateBuilder>();
 builder.Services.AddSingleton<RoomActionExecutor<GameRoom>>();
 builder.Services.AddSingleton<GameTurnNotifier>();
+builder.Services.AddSingleton<RoomGameplayService>();
 builder.Services.AddSingleton<GuessWhoMetrics>();
 builder.Services.AddSingleton<DbContextFactoryHealthCheck>();
 builder.Services.AddSingleton<IGameMode, EveryoneVsEveryoneMode>();
@@ -38,7 +40,6 @@ builder.Services.AddSingleton<IGameMode, MysteryDetectiveMode>();
 builder.Services.AddSingleton<GameModeRegistry>();
 builder.Services.AddHostedService<GameTurnTimerService>();
 builder.Services.AddHostedService<GameDisconnectionService>();
-builder.Services.AddScoped<RoomGameplayService>();
 
 builder.Services.AddCors(options =>
 {

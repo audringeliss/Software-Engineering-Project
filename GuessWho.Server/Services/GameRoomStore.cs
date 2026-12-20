@@ -5,7 +5,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace GuessWho.Server.Services;
 
-public sealed class GameRoomStore
+public sealed class GameRoomStore : IGameRoomStore
 {
     private const string CodeCharacters = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
     public static readonly TimeSpan ReconnectionGracePeriod = RoomPresenceTracker.ReconnectionGracePeriod;
