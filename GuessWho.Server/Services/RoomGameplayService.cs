@@ -20,15 +20,15 @@ public sealed class RoomGameplayService
     private const int DefaultSampledBoardSize = 25;
     private const int MinSampledBoardSize = 5;
 
-    private readonly GameRoomStore _roomStore;
+    private readonly IGameRoomStore _roomStore;
     private readonly CardDataLoader _cardLoader;
-    private readonly RoomActionExecutor<GameRoom> _executor;
+    private readonly IRoomActionExecutor<GameRoom> _executor;
     private readonly IRoomStateBuilder _stateBuilder;
 
     public RoomGameplayService(
-        GameRoomStore roomStore,
+        IGameRoomStore roomStore,
         CardDataLoader cardLoader,
-        RoomActionExecutor<GameRoom> executor,
+        IRoomActionExecutor<GameRoom> executor,
         IRoomStateBuilder stateBuilder)
     {
         _roomStore = roomStore;

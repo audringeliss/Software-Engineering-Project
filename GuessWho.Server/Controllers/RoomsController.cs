@@ -10,19 +10,19 @@ namespace GuessWho.Server.Controllers;
 [Route("api/rooms")]
 public class RoomsController : ControllerBase
 {
-    private readonly GameRoomStore _roomStore;
-    private readonly RoomActionExecutor<GameRoom> _executor;
+    private readonly IGameRoomStore _roomStore;
+    private readonly IRoomActionExecutor<GameRoom> _executor;
     private readonly RoomGameplayService _gameplay;
-    private readonly GameTurnNotifier _turnNotifier;
+    private readonly IGameTurnNotifier _turnNotifier;
     private readonly IRoomStateBuilder _stateBuilder;
     private readonly GuessWhoMetrics _metrics;
     private readonly ILogger<RoomsController> _logger;
 
     public RoomsController(
-        GameRoomStore roomStore,
-        RoomActionExecutor<GameRoom> executor,
+        IGameRoomStore roomStore,
+        IRoomActionExecutor<GameRoom> executor,
         RoomGameplayService gameplay,
-        GameTurnNotifier turnNotifier,
+        IGameTurnNotifier turnNotifier,
         IRoomStateBuilder stateBuilder,
         GuessWhoMetrics metrics,
         ILogger<RoomsController> logger)

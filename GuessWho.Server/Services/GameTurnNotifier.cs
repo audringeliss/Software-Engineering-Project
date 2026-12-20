@@ -3,7 +3,7 @@ using Microsoft.AspNetCore.SignalR;
 
 namespace GuessWho.Server.Services;
 
-public sealed class GameTurnNotifier
+public sealed class GameTurnNotifier : IGameTurnNotifier
 {
     private readonly IHubContext<GameHub> _hubContext;
 
