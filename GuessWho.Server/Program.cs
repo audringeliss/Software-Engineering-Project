@@ -23,8 +23,10 @@ builder.Services.AddProblemDetails();
 
 builder.Services.AddScoped<CardDataLoader>();
 builder.Services.AddScoped<IPlayerStatsService, PlayerStatsService>();
+builder.Services.AddScoped<IAuthService, AuthService>();
 builder.Services.AddSingleton<GameState>();
 builder.Services.AddSingleton<GameRoomStore>();
+builder.Services.AddSingleton<IRoomStateBuilder, RoomStateBuilder>();
 builder.Services.AddSingleton<RoomActionExecutor<GameRoom>>();
 builder.Services.AddSingleton<GameTurnNotifier>();
 builder.Services.AddSingleton<GuessWhoMetrics>();
