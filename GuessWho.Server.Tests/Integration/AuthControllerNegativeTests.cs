@@ -3,9 +3,8 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
-using GuessWho.Server.Controllers;
+using GuessWho.Server.Contracts;
 using Microsoft.AspNetCore.Mvc.Testing;
-
 namespace GuessWho.Server.Tests.Integration;
 
 [Collection("IntegrationTests")]
