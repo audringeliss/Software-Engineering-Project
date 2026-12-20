@@ -3,7 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.AspNetCore.Mvc.Testing;
 
-namespace GuessWho.Server.Tests.Controllers;
+namespace GuessWho.Server.Tests.Integration;
 
 [Collection("IntegrationTests")]
 public sealed class CardsControllerTests : IClassFixture<WebApplicationFactory<Program>>

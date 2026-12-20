@@ -4,6 +4,8 @@ using GuessWho.Server.Database;
 using Microsoft.Data.Sqlite;
 using GuessWho.Server.Hubs;
 using Microsoft.AspNetCore.Authentication.BearerToken;
+using Microsoft.AspNetCore.Diagnostics.HealthChecks;
+using OpenTelemetry.Metrics;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -25,6 +27,8 @@ builder.Services.AddSingleton<GameState>();
 builder.Services.AddSingleton<GameRoomStore>();
 builder.Services.AddSingleton<RoomActionExecutor<GameRoom>>();
 builder.Services.AddSingleton<GameTurnNotifier>();
+builder.Services.AddSingleton<GuessWhoMetrics>();
+builder.Services.AddSingleton<DbContextFactoryHealthCheck>();
 builder.Services.AddHostedService<GameTurnTimerService>();
 builder.Services.AddHostedService<GameDisconnectionService>();
 
@@ -48,6 +52,16 @@ if (sqliteConnection.DataSource != ":memory:" && !Path.IsPathRooted(sqliteConnec
 }
 builder.Services.AddDbContextFactory<AppDbContext>(options =>
     options.UseSqlite(sqliteConnection.ToString()));
+
+builder.Services.AddHealthChecks()
+    .AddCheck<DbContextFactoryHealthCheck>("database", tags: ["ready"]);
+
+builder.Services.AddOpenTelemetry()
+    .WithMetrics(metrics => metrics
+        .AddAspNetCoreInstrumentation()
+        .AddRuntimeInstrumentation()
+        .AddMeter(GuessWhoMetrics.MeterName)
+        .AddPrometheusExporter());
 
 var app = builder.Build();
 
@@ -103,6 +117,19 @@ app.UseHttpsRedirection();
 app.UseCors("AllowReactApp");
 app.UseAuthentication();
 app.UseAuthorization();
+
+app.MapHealthChecks("/health/live", new HealthCheckOptions
+{
+    Predicate = _ => false
+});
+
+app.MapHealthChecks("/health/ready", new HealthCheckOptions
+{
+    Predicate = check => check.Tags.Contains("ready")
+});
+
+app.MapPrometheusScrapingEndpoint();
+
 app.MapControllers();
 
 app.MapHub<GameHub>("/gamehub");

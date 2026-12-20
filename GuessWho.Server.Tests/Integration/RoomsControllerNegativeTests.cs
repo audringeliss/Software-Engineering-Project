@@ -4,7 +4,7 @@ using System.Text.Json;
 using GuessWho.Server.Models;
 using Microsoft.AspNetCore.Mvc.Testing;
 
-namespace GuessWho.Server.Tests.Controllers;
+namespace GuessWho.Server.Tests.Integration;
 
 [Collection("IntegrationTests")]
 public sealed class RoomsControllerNegativeTests : IClassFixture<WebApplicationFactory<Program>>

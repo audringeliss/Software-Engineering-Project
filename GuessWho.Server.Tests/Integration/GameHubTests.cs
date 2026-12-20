@@ -4,7 +4,7 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.AspNetCore.SignalR.Client;
 
-namespace GuessWho.Server.Tests.Hubs;
+namespace GuessWho.Server.Tests.Integration;
 
 [Collection("IntegrationTests")]
 public sealed class GameHubTests : IClassFixture<WebApplicationFactory<Program>>

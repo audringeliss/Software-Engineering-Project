@@ -6,7 +6,7 @@ using System.Text.Json;
 using GuessWho.Server.Controllers;
 using Microsoft.AspNetCore.Mvc.Testing;
 
-namespace GuessWho.Server.Tests.Controllers;
+namespace GuessWho.Server.Tests.Integration;
 
 [Collection("IntegrationTests")]
 public sealed class AuthControllerNegativeTests : IClassFixture<WebApplicationFactory<Program>>
