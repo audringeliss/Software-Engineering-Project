@@ -1,6 +1,6 @@
-using Microsoft.AspNetCore.SignalR;
 using GuessWho.Server.Models;
 using GuessWho.Server.Services;
+using Microsoft.AspNetCore.SignalR;
 
 namespace GuessWho.Server.Hubs;
 

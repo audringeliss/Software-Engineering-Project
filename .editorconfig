@@ -1,0 +1,33 @@
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+indent_style = space
+indent_size = 4
+trim_trailing_whitespace = true
+
+[*.{json,jsonc,yml,yaml,md,qmd,css,scss,html}]
+indent_size = 2
+
+[*.{js,jsx,ts,tsx}]
+indent_size = 2
+
+[*.cs]
+indent_size = 4
+csharp_new_line_before_open_brace = all
+csharp_new_line_before_else = true
+csharp_new_line_before_catch = true
+csharp_prefer_braces = true
+dotnet_sort_system_directives_first = true
+
+# Generuoti / išoriniai failai neturi laužyti CI formatavimo patikros
+[**/Migrations/*.cs]
+generated_code = true
+
+[**/obj/**]
+generated_code = true
+
+[**/bin/**]
+generated_code = true

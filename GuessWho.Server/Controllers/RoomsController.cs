@@ -1,8 +1,8 @@
-using Microsoft.AspNetCore.Mvc;
 using System.Security.Claims;
+using GuessWho.Server.Exceptions;
 using GuessWho.Server.Models;
 using GuessWho.Server.Services;
-using GuessWho.Server.Exceptions;
+using Microsoft.AspNetCore.Mvc;
 
 namespace GuessWho.Server.Controllers;
 

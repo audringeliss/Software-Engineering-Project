@@ -1,5 +1,5 @@
-using Microsoft.EntityFrameworkCore;
 using GuessWho.Server.Models;
+using Microsoft.EntityFrameworkCore;
 
 namespace GuessWho.Server.Database;
 

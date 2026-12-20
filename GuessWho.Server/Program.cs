@@ -1,10 +1,10 @@
-using GuessWho.Server.Services;
-using Microsoft.EntityFrameworkCore;
 using GuessWho.Server.Database;
-using Microsoft.Data.Sqlite;
 using GuessWho.Server.Hubs;
+using GuessWho.Server.Services;
 using Microsoft.AspNetCore.Authentication.BearerToken;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
 using OpenTelemetry.Metrics;
 
 var builder = WebApplication.CreateBuilder(args);
