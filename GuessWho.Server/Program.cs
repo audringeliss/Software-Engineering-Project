@@ -31,7 +31,7 @@ builder.Services.AddSingleton<IGameRoomStore>(sp => sp.GetRequiredService<GameRo
 builder.Services.AddSingleton<IRoomStateBuilder, RoomStateBuilder>();
 builder.Services.AddSingleton<RoomActionExecutor<GameRoom>>();
 builder.Services.AddSingleton<GameTurnNotifier>();
-builder.Services.AddSingleton<RoomGameplayService>();
+builder.Services.AddScoped<RoomGameplayService>();
 builder.Services.AddSingleton<GuessWhoMetrics>();
 builder.Services.AddSingleton<DbContextFactoryHealthCheck>();
 builder.Services.AddSingleton<IGameMode, EveryoneVsEveryoneMode>();
